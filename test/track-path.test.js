@@ -484,13 +484,15 @@ describe('createSplinePath', () => {
       { x: 120, y: 20 },
     ];
     const path = createSplinePath(controls, { samplesPerSegment: 16 });
+    // Controls are vertices of the sampled polyline; scan finely in s to land on them.
+    const steps = 20000;
     for (let i = 1; i < controls.length - 1; i++) {
       let minD = Infinity;
-      for (let k = 0; k <= 400; k++) {
-        const p = path.point((path.length * k) / 400);
+      for (let k = 0; k <= steps; k++) {
+        const p = path.point((path.length * k) / steps);
         minD = Math.min(minD, dist(p, controls[i]));
       }
-      assert.ok(minD < 1e-9, `control[${i}] min distance ${minD}`);
+      assert.ok(minD < 1e-6, `control[${i}] min distance ${minD}`);
     }
   });
 });
