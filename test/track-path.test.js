@@ -128,6 +128,18 @@ describe('createPolylinePath — full vertical loop', () => {
     }
     assert.equal(multi, true);
   });
+
+  it('offset(s, ±d) stays at radius R∓d from the circle center', () => {
+    // Left-hand normal (CCW path) points inward, so +d shrinks radius and -d grows it.
+    const d = 8;
+    for (let i = 0; i <= 64; i++) {
+      const s = (path.length * i) / 64;
+      const inward = path.offset(s, d);
+      const outward = path.offset(s, -d);
+      approxEqual(Math.hypot(inward.x - cx, inward.y - cy), R - d, 0.75);
+      approxEqual(Math.hypot(outward.x - cx, outward.y - cy), R + d, 0.75);
+    }
+  });
 });
 
 describe('createPolylinePath — back-tracking S-bend', () => {
@@ -306,6 +318,13 @@ describe('clamping', () => {
     assert.deepEqual(path.point(999), path.point(path.length));
     assert.deepEqual(path.tangent(-1), path.tangent(0));
     assert.deepEqual(path.tangent(999), path.tangent(path.length));
+  });
+
+  it('throws on non-finite s', () => {
+    assert.throws(() => path.point(NaN), /finite number/);
+    assert.throws(() => path.tangent(Infinity), /finite number/);
+    assert.throws(() => path.offset(NaN, 1), /finite number/);
+    assert.throws(() => path.incline(Number.NaN), /finite number/);
   });
 });
 

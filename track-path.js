@@ -52,7 +52,7 @@
   }
 
   function clampS(s, length) {
-    if (!Number.isFinite(s)) return 0;
+    assertFiniteNumber('s', s);
     if (s <= 0) return 0;
     if (s >= length) return length;
     return s;
