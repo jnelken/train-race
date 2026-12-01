@@ -306,6 +306,17 @@ describe('pathFromElevation adapter', () => {
     assert.ok(maxErr < 0.02, `max elevation error ${maxErr}`);
   });
 
+  it('appends finishX when step does not divide finishX evenly', () => {
+    const finishX = 100;
+    const step = 3;
+    const terrain = sineTerrain(10, 80);
+    const path = pathFromElevation(terrain, finishX, step);
+    const end = path.point(path.length);
+    approxEqual(end.x, finishX, 1e-9);
+    approxEqual(end.y, terrain.elevation(finishX), 1e-9);
+    assert.ok(path.length >= finishX - 1e-6);
+  });
+
   it('incline matches sin(atan(terrain.slope)) along the sampled path', () => {
     // terrain.slope is dy/dx = tan(θ); path.incline is sin(θ) for the unit tangent.
     // Dense step keeps the polyline segment close to the analytic derivative.
