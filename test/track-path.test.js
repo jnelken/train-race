@@ -305,6 +305,29 @@ describe('pathFromElevation adapter', () => {
     }
     assert.ok(maxErr < 0.02, `max elevation error ${maxErr}`);
   });
+
+  it('incline matches sin(atan(terrain.slope)) along the sampled path', () => {
+    // terrain.slope is dy/dx = tan(θ); path.incline is sin(θ) for the unit tangent.
+    // Dense step keeps the polyline segment close to the analytic derivative.
+    const finishX = 300;
+    const terrain = sineTerrain(20, 120);
+    const path = pathFromElevation(terrain, finishX, 0.5);
+    let maxErr = 0;
+    for (let i = 0; i <= 60; i++) {
+      const s = (path.length * i) / 60;
+      const p = path.point(s);
+      const slope = terrain.slope(p.x);
+      const expected = Math.sin(Math.atan(slope));
+      maxErr = Math.max(maxErr, Math.abs(path.incline(s) - expected));
+    }
+    assert.ok(maxErr < 0.05, `max incline-vs-slope error ${maxErr}`);
+  });
+});
+
+describe('UMD export', () => {
+  it('does not attach TrackPath on globalThis under Node require', () => {
+    assert.equal(typeof globalThis.TrackPath, 'undefined');
+  });
 });
 
 describe('clamping', () => {

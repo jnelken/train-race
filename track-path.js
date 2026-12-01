@@ -7,8 +7,8 @@
   var api = factory();
   if (typeof module === 'object' && module.exports) {
     module.exports = api;
-  }
-  if (typeof root === 'object' && root !== null) {
+  } else if (typeof root === 'object' && root !== null) {
+    // Browser / non-CJS: attach to the global. Skip on Node so require() does not also set globalThis.TrackPath.
     root.TrackPath = api;
   }
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
@@ -254,7 +254,10 @@
     if (dx <= 0) throw new Error('step must be positive');
 
     var points = [];
-    for (var x = 0; x < finishX; x += dx) {
+    var nSteps = Math.floor(finishX / dx);
+    for (var i = 0; i <= nSteps; i++) {
+      var x = i * dx;
+      if (x > finishX) break;
       var y = terrain.elevation(x);
       assertFiniteNumber('elevation(' + x + ')', y);
       points.push({ x: x, y: y });
