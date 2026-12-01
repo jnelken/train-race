@@ -475,4 +475,22 @@ describe('createSplinePath', () => {
       prev = p;
     }
   });
+
+  it('passes through every interior Catmull-Rom control point', () => {
+    const controls = [
+      { x: 0, y: 0 },
+      { x: 40, y: 30 },
+      { x: 80, y: 0 },
+      { x: 120, y: 20 },
+    ];
+    const path = createSplinePath(controls, { samplesPerSegment: 16 });
+    for (let i = 1; i < controls.length - 1; i++) {
+      let minD = Infinity;
+      for (let k = 0; k <= 400; k++) {
+        const p = path.point((path.length * k) / 400);
+        minD = Math.min(minD, dist(p, controls[i]));
+      }
+      assert.ok(minD < 1e-9, `control[${i}] min distance ${minD}`);
+    }
+  });
 });
