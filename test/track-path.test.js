@@ -95,18 +95,18 @@ describe('createPolylinePath — full vertical loop', () => {
     let sawUp = false;
     let sawFlat = false;
     let sawDown = false;
-    let sawInverted = false; // y component of normal points "down" when upside-down; incline ≈ -1 at top going?
-    // For CCW from bottom: at right side incline≈+1, top incline≈0 with tangent left,
-    // left side incline≈-1, bottom incline≈0. Inverted = point.y above center while climbing over.
+    let sawInverted = false;
+    // For CCW from bottom: right side incline≈+1, top incline≈0 with tangent left,
+    // left side incline≈-1. At the crest the left-hand normal points downward (upside-down).
     for (let i = 0; i <= 200; i++) {
       const s = (path.length * i) / 200;
       const inc = path.incline(s);
       const p = path.point(s);
+      const n = path.normal(s);
       if (inc > 0.95) sawUp = true;
       if (Math.abs(inc) < 0.08) sawFlat = true;
       if (inc < -0.95) sawDown = true;
-      // Inverted section: above the circle center (loop crest region).
-      if (p.y > cy + R * 0.5 && Math.abs(inc) < 0.5) sawInverted = true;
+      if (p.y > cy + R * 0.7 && n.y < -0.7) sawInverted = true;
     }
     assert.equal(sawUp, true, 'expected incline near +1');
     assert.equal(sawFlat, true, 'expected incline near 0');
@@ -354,6 +354,65 @@ describe('degenerate inputs', () => {
       { x: 10, y: 0 },
     ]);
     approxEqual(path.length, 10);
+  });
+
+  it('throws on malformed point lists', () => {
+    assert.throws(() => createPolylinePath(null), /array/);
+    assert.throws(() => createPolylinePath('nope'), /array/);
+    assert.throws(
+      () => createPolylinePath([{ x: 0, y: 0 }, null]),
+      /object with x,y/
+    );
+    assert.throws(
+      () =>
+        createPolylinePath([
+          { x: 0, y: 0 },
+          { x: NaN, y: 1 },
+        ]),
+      /finite number/
+    );
+    assert.throws(
+      () =>
+        createPolylinePath([
+          { x: 0, y: 0 },
+          { x: 1, y: Infinity },
+        ]),
+      /finite number/
+    );
+  });
+
+  it('rejects fractional or sub-1 spline samplesPerSegment', () => {
+    const controls = [
+      { x: 0, y: 0 },
+      { x: 50, y: 20 },
+      { x: 100, y: 0 },
+    ];
+    assert.throws(
+      () => createSplinePath(controls, { samplesPerSegment: 0.5 }),
+      /samplesPerSegment/
+    );
+    assert.throws(
+      () => createSplinePath(controls, { samplesPerSegment: 0 }),
+      /samplesPerSegment/
+    );
+    assert.throws(
+      () => createSplinePath(controls, { samplesPerSegment: NaN }),
+      /finite number/
+    );
+  });
+});
+
+describe('pathFromElevation validation', () => {
+  it('throws on missing elevation, non-positive bounds, and non-finite samples', () => {
+    assert.throws(() => pathFromElevation({}, 100, 1), /elevation/);
+    assert.throws(() => pathFromElevation({ elevation: () => 0 }, 0, 1), /finishX/);
+    assert.throws(() => pathFromElevation({ elevation: () => 0 }, -10, 1), /finishX/);
+    assert.throws(() => pathFromElevation({ elevation: () => 0 }, 100, 0), /step/);
+    assert.throws(() => pathFromElevation({ elevation: () => 0 }, 100, -2), /step/);
+    assert.throws(
+      () => pathFromElevation({ elevation: () => NaN }, 50, 5),
+      /finite number/
+    );
   });
 });
 

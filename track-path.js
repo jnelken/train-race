@@ -214,10 +214,14 @@
 
   function createSplinePath(points, opts) {
     var cleaned = validatePoints(points);
-    var samplesPerSegment =
-      opts && Number.isFinite(opts.samplesPerSegment) && opts.samplesPerSegment > 0
-        ? Math.floor(opts.samplesPerSegment)
-        : DEFAULT_SPLINE_SAMPLES_PER_SEGMENT;
+    var samplesPerSegment = DEFAULT_SPLINE_SAMPLES_PER_SEGMENT;
+    if (opts && opts.samplesPerSegment != null) {
+      assertFiniteNumber('samplesPerSegment', opts.samplesPerSegment);
+      samplesPerSegment = Math.floor(opts.samplesPerSegment);
+      if (samplesPerSegment < 1) {
+        throw new Error('samplesPerSegment must be an integer >= 1');
+      }
+    }
     var samples = sampleCatmullRom(cleaned, samplesPerSegment);
     // Deduplicate any numerically collapsed consecutive samples without dropping endpoints.
     var dense = [samples[0]];
