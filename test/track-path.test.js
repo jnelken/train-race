@@ -426,6 +426,10 @@ describe('degenerate inputs', () => {
       /samplesPerSegment/
     );
     assert.throws(
+      () => createSplinePath(controls, { samplesPerSegment: 1.5 }),
+      /samplesPerSegment/
+    );
+    assert.throws(
       () => createSplinePath(controls, { samplesPerSegment: 0 }),
       /samplesPerSegment/
     );

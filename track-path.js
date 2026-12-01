@@ -217,10 +217,10 @@
     var samplesPerSegment = DEFAULT_SPLINE_SAMPLES_PER_SEGMENT;
     if (opts && opts.samplesPerSegment != null) {
       assertFiniteNumber('samplesPerSegment', opts.samplesPerSegment);
-      samplesPerSegment = Math.floor(opts.samplesPerSegment);
-      if (samplesPerSegment < 1) {
+      if (!Number.isInteger(opts.samplesPerSegment) || opts.samplesPerSegment < 1) {
         throw new Error('samplesPerSegment must be an integer >= 1');
       }
+      samplesPerSegment = opts.samplesPerSegment;
     }
     var samples = sampleCatmullRom(cleaned, samplesPerSegment);
     // Deduplicate any numerically collapsed consecutive samples without dropping endpoints.
