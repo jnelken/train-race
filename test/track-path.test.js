@@ -484,15 +484,33 @@ describe('createSplinePath', () => {
       { x: 120, y: 20 },
     ];
     const path = createSplinePath(controls, { samplesPerSegment: 16 });
-    // Controls are vertices of the sampled polyline; scan finely in s to land on them.
-    const steps = 20000;
+    // Controls are vertices of the sampled polyline. Coarse scan + local refine in s
+    // finds the exact vertex even when a uniform grid misses it.
     for (let i = 1; i < controls.length - 1; i++) {
+      let bestS = 0;
       let minD = Infinity;
-      for (let k = 0; k <= steps; k++) {
-        const p = path.point((path.length * k) / steps);
-        minD = Math.min(minD, dist(p, controls[i]));
+      const coarse = 2000;
+      for (let k = 0; k <= coarse; k++) {
+        const s = (path.length * k) / coarse;
+        const d = dist(path.point(s), controls[i]);
+        if (d < minD) {
+          minD = d;
+          bestS = s;
+        }
       }
-      assert.ok(minD < 1e-6, `control[${i}] min distance ${minD}`);
+      let step = path.length / coarse;
+      for (let iter = 0; iter < 48; iter++) {
+        step /= 2;
+        for (const cand of [bestS - step, bestS + step]) {
+          const s = Math.max(0, Math.min(path.length, cand));
+          const d = dist(path.point(s), controls[i]);
+          if (d < minD) {
+            minD = d;
+            bestS = s;
+          }
+        }
+      }
+      assert.ok(minD < 1e-9, `control[${i}] min distance ${minD}`);
     }
   });
 });
