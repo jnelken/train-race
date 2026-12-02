@@ -14,6 +14,11 @@
 //                         curvature-limited hill generator: maxHeight is the tallest hill in px and
 //                         rolliness 0..1 runs from flat plains with hills interspersed (0) to hills taking up
 //                         the whole course with no plains (1). Bends are never tighter than HILL_MIN_RADIUS.
+//   path(finishX)         optional: returns a TrackPath-like object (TrackPath.createPolylinePath /
+//                         createSplinePath). When present, TrainGame advances both trains by arc length s,
+//                         derives world pose from the path + lane normals, spaces carts by arc length,
+//                         uses path incline for slope speed, and finishes at path.finishS. Omit from the
+//                         random theme pool until Roller Coaster / Moon Ascent ship (rendering still open).
 //   slopeGain             optional: hill speed gain for this level (default 1.2; 0 turns the hill speed effect off)
 //   flatTrack             optional: true keeps rails, ground and platforms flat while trains still ride `terrain`
 //                         (Haunted: a ghost lifts the trains off the rails)
