@@ -269,24 +269,20 @@ describe('legacy elevation behavior preserved', () => {
     assert.equal(PRS.buildPath(def, 10000), null);
   });
 
-  it('legacy worldX finish semantics still decide win/lose without PathRaceState', () => {
-    // Mirrors checkFinish's elevation branch: first to worldX >= F wins.
-    const F = 1000;
-    let playerX = 0;
-    let rivalX = 0;
-    const pSpeed = 5;
-    const rSpeed = 3;
-    let result = null;
-    while (result == null) {
-      playerX += pSpeed;
-      rivalX += rSpeed;
-      if (playerX >= F && rivalX >= F) result = 'tie';
-      else if (playerX >= F) result = 'win';
-      else if (rivalX >= F) result = 'lose';
-    }
-    assert.equal(result, 'win');
-    assert.ok(playerX >= F);
-    assert.ok(rivalX < F || result === 'tie');
+  it('checkFinish keeps worldX >= F for non-path races', () => {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'game.js'), 'utf8');
+    // Elevation/worldX branch must remain beside the path-mode PRS.crossedFinish branch.
+    assert.match(
+      src,
+      /const crossed = pathMode\s*\?\s*PRS\.crossedFinish\(body, this\.path\)\s*:\s*body\.worldX >= F/
+    );
+    assert.match(
+      src,
+      /other\.worldX >= F \? 'tie' : who === 'player' \? 'win' : 'lose'/
+    );
+    // Legacy advance must still bump worldX when not usesPath().
+    assert.match(src, /T\.worldX \+= playerStep/);
+    assert.match(src, /O\.worldX \+= oppStep/);
   });
 });
 
