@@ -1,0 +1,170 @@
+'use strict';
+
+const { describe, it } = require('node:test');
+const assert = require('node:assert/strict');
+const { createPolylinePath } = require('../track-path.js');
+const PRE = require('../path-render.js');
+
+function approxEqual(a, b, tol = 1e-6) {
+  assert.ok(Math.abs(a - b) <= tol, `expected ${a} ≈ ${b} (tol ${tol})`);
+}
+
+function makeLoopPath() {
+  const R = 50;
+  const cx = 100;
+  const cy = 50;
+  const N = 128;
+  const pts = [];
+  for (let i = 0; i <= N; i++) {
+    const a = -Math.PI / 2 + (2 * Math.PI * i) / N;
+    pts.push({ x: cx + R * Math.cos(a), y: cy + R * Math.sin(a) });
+  }
+  return createPolylinePath([
+    { x: 0, y: 0 },
+    { x: cx, y: 0 },
+    ...pts,
+    { x: cx + 2 * R + 40, y: 0 },
+  ]);
+}
+
+function makeBackTrackPath() {
+  return createPolylinePath([
+    { x: 0, y: 0 },
+    { x: 80, y: 0 },
+    { x: 80, y: 40 },
+    { x: 20, y: 40 },
+    { x: 20, y: 80 },
+    { x: 120, y: 80 },
+  ]);
+}
+
+describe('PathRender — rail offset distance', () => {
+  it('rail polyline stays at lane-offset distance from centerline on a loop', () => {
+    const path = makeLoopPath();
+    const lane = 13;
+    const win = PRE.visibleWindow(path, path.finishS * 0.35, path.finishS);
+    const rail = PRE.railPolyline(path, lane, win.s0, win.s1, 4);
+    assert.ok(rail.length >= 8);
+    for (const p of rail) {
+      const c = path.point(p.s);
+      const dist = Math.hypot(p.x - c.x, p.y - c.y);
+      approxEqual(dist, Math.abs(lane), 0.05);
+    }
+  });
+});
+
+describe('PathRender — ties by arc length', () => {
+  it('spaces ties evenly by arc length', () => {
+    const path = makeLoopPath();
+    const spacing = 24;
+    const ties = PRE.tiePoses(path, 0, 0, path.finishS, spacing);
+    assert.ok(ties.length >= 3);
+    for (let i = 1; i < ties.length; i++) {
+      const ds = ties[i].s - ties[i - 1].s;
+      approxEqual(ds, spacing, 1e-9);
+    }
+  });
+});
+
+describe('PathRender — body angle', () => {
+  it('keeps shortest-arc continuity through a full loop (no 2π jumps after smoothing)', () => {
+    const path = makeLoopPath();
+    const N = 400;
+    // Raw atan2 jumps by ~2π when crossing the branch cut; smoothed canvas pitch must not.
+    let rawJump = 0;
+    let prevRaw = PRE.bodyAngle(path, 0);
+    for (let i = 1; i <= N; i++) {
+      const s = (path.finishS * i) / N;
+      const raw = PRE.bodyAngle(path, s);
+      rawJump = Math.max(rawJump, Math.abs(raw - prevRaw));
+      prevRaw = raw;
+    }
+    assert.ok(rawJump > Math.PI, `fixture should show a raw atan2 branch cut, got max Δ=${rawJump}`);
+
+    let prev = PRE.canvasBodyAngle(path, 0);
+    let maxSmoothStep = 0;
+    for (let i = 1; i <= N; i++) {
+      const s = (path.finishS * i) / N;
+      const next = PRE.smoothAngle(prev, PRE.canvasBodyAngle(path, s), 1);
+      // Measure the literal numeric step (no re-unwrap): smoothAngle must return a
+      // value continuous with prev, not a raw branched target that jumps by ~2π.
+      maxSmoothStep = Math.max(maxSmoothStep, Math.abs(next - prev));
+      prev = next;
+    }
+    assert.ok(maxSmoothStep < Math.PI + 1e-9, `smoothed step ${maxSmoothStep} looked like a 2π jump`);
+  });
+
+  it('upside-down angle is near π at the loop top', () => {
+    const path = makeLoopPath();
+    // Loop control: top of circle at a = π/2 → point (cx, cy+R). Find s nearest that y.
+    const cx = 100, cy = 50, R = 50;
+    let bestS = 0;
+    let bestDy = Infinity;
+    for (let i = 0; i <= 500; i++) {
+      const s = (path.finishS * i) / 500;
+      const p = path.point(s);
+      const dy = Math.abs(p.y - (cy + R)) + Math.abs(p.x - cx) * 0.05;
+      if (dy < bestDy) {
+        bestDy = dy;
+        bestS = s;
+      }
+    }
+    const ang = PRE.bodyAngle(path, bestS);
+    assert.ok(Math.abs(Math.abs(ang) - Math.PI) < 0.35, `expected |angle|~π at top, got ${ang}`);
+  });
+});
+
+describe('PathRender — ground polygon on back-track', () => {
+  it('does not collapse the ground polygon on a back-tracking section', () => {
+    const path = makeBackTrackPath();
+    const poly = PRE.groundPolygon(path, 0, path.finishS, { depth: 40, sampleStep: 4 });
+    assert.ok(poly.length >= 8);
+    // Unique (x,y) samples on the top edge (first half of closed ring).
+    const topCount = poly.length / 2;
+    const top = poly.slice(0, topCount);
+    let area = 0;
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i];
+      const b = poly[(i + 1) % poly.length];
+      area += a.x * b.y - b.x * a.y;
+    }
+    area = Math.abs(area) / 2;
+    assert.ok(area > 500, `back-track ground area collapsed to ${area}`);
+
+    // x is non-monotone along the top edge (back-track signature).
+    let sawDecrease = false;
+    for (let i = 1; i < top.length; i++) {
+      if (top[i].x < top[i - 1].x - 1e-6) sawDecrease = true;
+    }
+    assert.equal(sawDecrease, true);
+  });
+});
+
+describe('PathRender — camera target', () => {
+  it('tracks y as well as x from the loco path point', () => {
+    const path = makeLoopPath();
+    const lane = 13;
+    let sawYChange = false;
+    let prev = null;
+    for (let i = 0; i <= 40; i++) {
+      const s = (path.finishS * i) / 40;
+      const cam = PRE.cameraTarget(path, s, lane);
+      assert.ok(Number.isFinite(cam.x) && Number.isFinite(cam.y));
+      const lanePt = path.offset(s, lane);
+      const center = path.point(s);
+      approxEqual(cam.x, lanePt.x, 1e-9);
+      approxEqual(cam.y, center.y, 1e-9);
+      if (prev && Math.abs(cam.y - prev.y) > 1) sawYChange = true;
+      prev = cam;
+    }
+    assert.equal(sawYChange, true);
+  });
+});
+
+describe('PathRender — input guards', () => {
+  it('rejects bad path / window args', () => {
+    assert.throws(() => PRE.railPolyline(null, 0, 0, 1), /path/);
+    assert.throws(() => PRE.tiePoses(makeBackTrackPath(), 0, 0, 10, 0), /spacing/);
+    assert.throws(() => PRE.smoothAngle(NaN, 0, 0.1), /finite/);
+  });
+});
