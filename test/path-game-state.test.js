@@ -296,13 +296,17 @@ describe('PathRaceState helpers reject bad inputs', () => {
 });
 
 describe('index.html loads path modules before game.js', () => {
-  it('includes track-path, track-motion, and path-race-state script tags in order', () => {
+  it('includes track-path, track-motion, path-race-state, path-minimap, and path-render in order', () => {
     const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
     const iPath = html.indexOf('src="track-path.js"');
     const iMotion = html.indexOf('src="track-motion.js"');
     const iState = html.indexOf('src="path-race-state.js"');
+    const iMinimap = html.indexOf('src="path-minimap.js"');
+    const iRender = html.indexOf('src="path-render.js"');
+    const iRegistry = html.indexOf('src="themes/registry.js"');
     const iGame = html.indexOf('src="game.js"');
-    assert.ok(iPath >= 0 && iMotion > iPath && iState > iMotion && iGame > iState);
+    assert.ok(iPath >= 0 && iMotion > iPath && iState > iMotion);
+    assert.ok(iMinimap > iState && iRender > iMinimap && iRegistry > iRender && iGame > iRegistry);
   });
 });
 
@@ -328,5 +332,22 @@ describe('TrainGame wiring (source contract — canvas-free)', () => {
     // Path mode must not select the mountain elevated draw branch.
     assert.match(src, /usesPath\(\)\s*\{\s*return\s+!!\(this\.path/);
     assert.match(src, /if\s*\(this\.usesPath\(\)\)\s*return\s+false;/);
+  });
+
+  it('path mode draws rails/ties/ground and camera/angles via PathRender', () => {
+    assert.ok(src.includes('const PRE ='));
+    assert.ok(src.includes('PRE.cameraTarget'));
+    assert.ok(src.includes('smoothPathBodyAngles'));
+    assert.ok(src.includes('PRE.canvasBodyAngle'));
+    assert.ok(src.includes('PRE.smoothAngle'));
+    assert.ok(src.includes('drawPathTrack'));
+    assert.ok(src.includes('drawPathGround'));
+    assert.ok(src.includes('drawPathTrain'));
+    assert.ok(src.includes('PRE.railPolylines'));
+    assert.ok(src.includes('PRE.tiePoses'));
+    assert.ok(src.includes('PRE.groundPolygon'));
+    // Legacy elevated / flat branches remain for non-path levels.
+    assert.ok(src.includes('drawMountainTrack'));
+    assert.ok(src.includes('hasElevatedTrack()'));
   });
 });
