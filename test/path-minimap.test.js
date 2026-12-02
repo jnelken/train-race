@@ -209,14 +209,67 @@ describe('index.html loads path-minimap before game.js', () => {
   });
 });
 
+describe('PathMinimap.planHud — marker policy and panel', () => {
+  it('omits the rival marker when hideOpponent is set', () => {
+    const racePath = makeBackTrackPath();
+    const shown = PM.planHud(racePath, RECT, {
+      playerS: racePath.finishS * 0.4,
+      rivalS: racePath.finishS * 0.2,
+      hideOpponent: false,
+    });
+    const hidden = PM.planHud(racePath, RECT, {
+      playerS: racePath.finishS * 0.4,
+      rivalS: racePath.finishS * 0.2,
+      hideOpponent: true,
+    });
+    assert.deepEqual(
+      shown.markers.map((m) => m.role),
+      ['rival', 'player']
+    );
+    assert.deepEqual(
+      hidden.markers.map((m) => m.role),
+      ['player']
+    );
+    assert.equal(shown.markers[0].color, '#3498db');
+    assert.equal(shown.markers[1].color, '#e74c3c');
+  });
+
+  it('places markers by arc length and returns start/finish ticks', () => {
+    const racePath = makeLoopPath();
+    const plan = PM.planHud(
+      racePath,
+      RECT,
+      { playerS: racePath.finishS * 0.5, rivalS: 0, lightHud: true },
+      { sampleCount: 64, pad: 4 }
+    );
+    assert.equal(plan.ticks.length, 2);
+    assert.equal(plan.panel.fill, 'rgba(20,16,28,0.72)');
+    assert.ok(plan.course.length >= 2);
+    const player = plan.markers.find((m) => m.role === 'player');
+    const mid = PM.layout(racePath, RECT, { sampleCount: 64, pad: 4 })
+      .markerAt(racePath.finishS * 0.5);
+    approxEqual(player.x, mid.x);
+    approxEqual(player.y, mid.y);
+  });
+
+  it('uses the dark panel fill when lightHud is false', () => {
+    const plan = PM.planHud(makeBackTrackPath(), RECT, {
+      playerS: 0,
+      rivalS: 0,
+      lightHud: false,
+    });
+    assert.equal(plan.panel.fill, 'rgba(0,0,0,0.45)');
+  });
+});
+
 describe('TrainGame path-minimap wiring (source contract — canvas-free)', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'game.js'), 'utf8');
 
-  it('drawMinimap branches to PathMinimap.layout when usesPath()', () => {
-    assert.ok(src.includes('PathMinimap') || src.includes('PMAP') || src.includes('PMinimap'));
-    assert.match(src, /usesPath\(\)/);
-    assert.match(src, /PathMinimap\.layout|PMAP\.layout|PMinimap\.layout/);
-    assert.match(src, /\.markerAt\(/);
+  it('drawPathMinimap delegates marker policy to PathMinimap.planHud', () => {
+    assert.match(src, /usesPath\(\)\s*&&\s*PMAP\s*&&\s*this\.path/);
+    assert.match(src, /PMAP\.planHud/);
+    assert.match(src, /hideOpponent:\s*!!\(mech\s*&&\s*mech\.hideOpponentOnMinimap\)/);
+    assert.match(src, /drawPathMinimap\(ctx\)/);
     // Legacy elevation strip must remain for non-path races.
     assert.match(src, /getVisualElevation/);
     assert.match(src, /drawMarker\(this\.train\.worldX/);

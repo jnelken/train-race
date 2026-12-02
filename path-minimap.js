@@ -207,12 +207,85 @@
     };
   }
 
+  function tickSegment(a, b, halfLen) {
+    var len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    var dx = (b.x - a.x) / len;
+    var dy = (b.y - a.y) / len;
+    var px = -dy * halfLen;
+    var py = dx * halfLen;
+    return { x0: a.x - px, y0: a.y - py, x1: a.x + px, y1: a.y + py };
+  }
+
+  /**
+   * Canvas-free HUD plan for a path-mode minimap.
+   * Owns marker inclusion (hideOpponent) and tick geometry so TrainGame only strokes.
+   *
+   * @param {object} path TrackPath-like
+   * @param {{x:number,y:number,w:number,h:number}} rect panel content rect
+   * @param {{
+   *   playerS:number,
+   *   rivalS:number,
+   *   hideOpponent?:boolean,
+   *   lightHud?:boolean,
+   *   playerColor?:string,
+   *   rivalColor?:string
+   * }} state
+   * @param {object} [opts] layout options (sampleCount, pad)
+   */
+  function planHud(path, rect, state, opts) {
+    assertRect(rect);
+    if (!state || typeof state !== 'object') {
+      throw new TypeError('state must be an object');
+    }
+    assertFiniteNumber('playerS', state.playerS);
+    assertFiniteNumber('rivalS', state.rivalS);
+    var laid = layout(path, rect, opts);
+    var course = laid.course;
+    var ticks = [];
+    if (course.length >= 2) {
+      ticks.push(tickSegment(course[0], course[1], 5));
+      ticks.push(tickSegment(course[course.length - 1], course[course.length - 2], 5));
+    }
+    var markers = [];
+    if (!state.hideOpponent) {
+      var rival = laid.markerAt(state.rivalS);
+      markers.push({
+        x: rival.x,
+        y: rival.y,
+        role: 'rival',
+        color: state.rivalColor || '#3498db',
+      });
+    }
+    var player = laid.markerAt(state.playerS);
+    markers.push({
+      x: player.x,
+      y: player.y,
+      role: 'player',
+      color: state.playerColor || '#e74c3c',
+    });
+    return {
+      panel: {
+        x: rect.x - 6,
+        y: rect.y - 4,
+        w: rect.w + 12,
+        h: rect.h + 10,
+        fill: state.lightHud ? 'rgba(20,16,28,0.72)' : 'rgba(0,0,0,0.45)',
+      },
+      course: course,
+      ticks: ticks,
+      markers: markers,
+      layout: laid,
+      finishS: laid.finishS,
+    };
+  }
+
   return {
     sampleWorldPoints: sampleWorldPoints,
     boundsOfPoints: boundsOfPoints,
     makeFitTransform: makeFitTransform,
     worldToMap: worldToMap,
     layout: layout,
+    planHud: planHud,
     DEFAULT_SAMPLES: DEFAULT_SAMPLES,
     DEFAULT_PAD: DEFAULT_PAD,
   };

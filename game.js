@@ -3228,22 +3228,28 @@ class TrainGame {
     // 2D course minimap for def.path levels — markers by arc length, not worldX.
     drawPathMinimap(ctx) {
         const W = this.canvas.width;
-        const lightTheme = !!(this.def && this.def.lightHud);
         const mapW = Math.round(Math.min(220, Math.max(140, W * 0.22)));
         const mapH = 48;
         const pad = 10;
         const x0 = W - mapW - pad;
         const y0 = pad;
+        const mech = this.def && this.def.mechanic;
+        const plan = PMAP.planHud(
+            this.path,
+            { x: x0, y: y0, w: mapW, h: mapH },
+            {
+                playerS: this.train.s == null ? 0 : this.train.s,
+                rivalS: this.opponent.s == null ? 0 : this.opponent.s,
+                hideOpponent: !!(mech && mech.hideOpponentOnMinimap),
+                lightHud: !!(this.def && this.def.lightHud),
+            },
+            { sampleCount: 96, pad: 4 }
+        );
 
-        ctx.fillStyle = lightTheme ? 'rgba(20,16,28,0.72)' : 'rgba(0,0,0,0.45)';
-        ctx.fillRect(x0 - 6, y0 - 4, mapW + 12, mapH + 10);
+        ctx.fillStyle = plan.panel.fill;
+        ctx.fillRect(plan.panel.x, plan.panel.y, plan.panel.w, plan.panel.h);
 
-        const layout = PMAP.layout(this.path, { x: x0, y: y0, w: mapW, h: mapH }, {
-            sampleCount: 96,
-            pad: 4,
-        });
-
-        const course = layout.course;
+        const course = plan.course;
         if (course.length >= 2) {
             ctx.beginPath();
             ctx.moveTo(course[0].x, course[0].y);
@@ -3255,46 +3261,26 @@ class TrainGame {
             ctx.stroke();
         }
 
-        // Start / finish ticks perpendicular to local course direction.
-        const tickAt = (i0, i1) => {
-            const a = course[i0];
-            const b = course[i1];
-            let dx = b.x - a.x;
-            let dy = b.y - a.y;
-            const len = Math.hypot(dx, dy) || 1;
-            dx /= len;
-            dy /= len;
-            // Perpendicular in map space.
-            const px = -dy * 5;
-            const py = dx * 5;
-            ctx.moveTo(a.x - px, a.y - py);
-            ctx.lineTo(a.x + px, a.y + py);
-        };
-        ctx.strokeStyle = 'rgba(255,255,255,0.95)';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        if (course.length >= 2) {
-            tickAt(0, 1);
-            tickAt(course.length - 1, course.length - 2);
+        if (plan.ticks.length) {
+            ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            for (const t of plan.ticks) {
+                ctx.moveTo(t.x0, t.y0);
+                ctx.lineTo(t.x1, t.y1);
+            }
+            ctx.stroke();
         }
-        ctx.stroke();
 
-        const drawMarkerAt = (s, color) => {
-            const m = layout.markerAt(s == null ? 0 : s);
+        for (const m of plan.markers) {
             ctx.beginPath();
             ctx.arc(m.x, m.y, 3.5, 0, Math.PI * 2);
-            ctx.fillStyle = color;
+            ctx.fillStyle = m.color;
             ctx.fill();
             ctx.strokeStyle = 'rgba(0,0,0,0.55)';
             ctx.lineWidth = 1;
             ctx.stroke();
-        };
-
-        const mech = this.def && this.def.mechanic;
-        if (!(mech && mech.hideOpponentOnMinimap)) {
-            drawMarkerAt(this.opponent.s, '#3498db');
         }
-        drawMarkerAt(this.train.s, '#e74c3c');
     }
 
     drawResult(ctx) {
