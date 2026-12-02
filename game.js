@@ -95,6 +95,12 @@ const SLOPE_SPEED_INERTIA = 0.01;   // fraction of the gap to the target factor 
 const SLOPE_SPEED_GAIN_DEFAULT = 1.2;
 const SLOPE_SPEED_GAIN = { mountain: 1.3, candy: 0.8, sahara: 0.9 };
 
+// Path-mode lane half-separation (front/back tracks). Positive normal offset = player (front).
+const PATH_LANE_HALF = (TRACK_FRONT - TRACK_BACK) / 2;
+// Browser globals from track-motion.js / path-race-state.js (absent in Node unit tests of those modules).
+const TM = (typeof TrackMotion !== 'undefined') ? TrackMotion : null;
+const PRS = (typeof PathRaceState !== 'undefined') ? PathRaceState : null;
+
 function clamp01(v) { return Math.min(1, Math.max(0, v)); }
 
 // Blend two #rrggbb colors; t = 0 → a, t = 1 → b.
@@ -433,7 +439,9 @@ function getBumpSlope(worldX, hills) {
 // assigned on the first update tick (before the first draw) by walking back
 // along the track from the locomotive.
 function makeCartStates() {
-    return Array.from({ length: CART_COUNT }, () => ({ centerX: 0, elev: 0, vy: 0, airborne: false, angle: 0 }));
+    return Array.from({ length: CART_COUNT }, () => ({
+        centerX: 0, elev: 0, vy: 0, airborne: false, angle: 0, s: 0,
+    }));
 }
 
 // ─── Procedural scenery factories ────────────────────────────────────────────
@@ -565,6 +573,7 @@ class TrainGame {
 
         this.train = {
             worldX: 0,
+            s: 0,              // arc-length progress when usesPath(); unused otherwise
             y: TRACK_FRONT - TRAIN_HEIGHT,
             vx: 0,
             maxSpeed: 8,
@@ -594,6 +603,7 @@ class TrainGame {
         const slantDir = Math.random() < 0.5 ? 1 : -1;
         this.opponent = {
             worldX: 0,
+            s: 0,              // arc-length progress when usesPath(); unused otherwise
             y: TRACK_BACK - TRAIN_HEIGHT,
             vx: 0,
             topSpeed: this.cruiseSpeed, // average speed across the race after difficulty/randomisation
@@ -710,9 +720,16 @@ class TrainGame {
         // Registry levels (themes/*.js): terrain + per-race mechanic state.
         this.def = THEME_DEFS[this.theme] || null;
         this.terrain = null;
+        this.path = null;
+        this.pathLanes = PRS ? PRS.laneOffsets(PATH_LANE_HALF) : { player: PATH_LANE_HALF, rival: -PATH_LANE_HALF };
         this.mechState = null;
         if (this.def) {
-            this.terrain = this.def.terrain ? this.def.terrain(this.finishLineWorldX) : null;
+            // Opt-in 2D path (DEV-353). Prefer path over elevation(x) when both are present.
+            if (PRS && PRS.isPathDef(this.def)) {
+                this.path = PRS.buildPath(this.def, this.finishLineWorldX);
+            } else {
+                this.terrain = this.def.terrain ? this.def.terrain(this.finishLineWorldX) : null;
+            }
             const mech = this.def.mechanic;
             this.mechState = mech && mech.init ? mech.init(this) : null;
         }
@@ -722,7 +739,9 @@ class TrainGame {
         this.levelName = this.def ? this.def.name : (LEGACY_THEME_NAMES[this.theme] || this.theme);
         this.levelHint = this.def ? (this.def.hint || '') : '';
 
-        if (this.theme === 'candy') {
+        if (this.usesPath()) {
+            // Path levels skip legacy hill profiles; elevation helpers stay flat.
+        } else if (this.theme === 'candy') {
             this.candyWave = makeCandyWaveProfile();
         } else if (this.theme === 'mountain') {
             this.mountainProfile = makeMountainProfile(this.finishLineWorldX);
@@ -731,6 +750,11 @@ class TrainGame {
         } else if (this.theme === 'sahara') {
             this.saharaHills = makeHills(this.finishLineWorldX, SAHARA_HILLS);
         }
+    }
+
+    // True when this race opted into a TrackPath via def.path(finishX).
+    usesPath() {
+        return !!(this.path && TM && PRS);
     }
 
     // Per-level acceleration/boost feel, identical for both trains: inertia < 1 makes
@@ -809,6 +833,9 @@ class TrainGame {
     }
 
     hasElevatedTrack() {
+        // Path mode keeps the legacy flat-rail draw path until the rails/ground
+        // rendering slice lands. Slope speed still uses path.incline via usesPath().
+        if (this.usesPath()) return false;
         if (this.def) return !!this.terrain;
         if (this.theme === 'mountain' || this.theme === 'candy') return true;
         if (this.theme === 'sahara') return this.saharaHills.length > 0;
@@ -1013,8 +1040,19 @@ class TrainGame {
     }
 
     // Shared by player and opponent. Positive slope = climbing (see the get*Slope
-    // helpers: d(elevation)/dx, elevation up-positive).
+    // helpers: d(elevation)/dx, elevation up-positive). Path mode uses path.incline(s)
+    // (sin of the tangent angle) via TrackMotion.slopeSpeedMult.
     slopeSpeedMult(body) {
+        if (this.usesPath()) {
+            const gain = (this.def && this.def.slopeGain) ?? SLOPE_SPEED_GAIN[this.theme] ?? SLOPE_SPEED_GAIN_DEFAULT;
+            return PRS.applyPathSlopeMult(body, this.path, {
+                min: SLOPE_SPEED_MIN,
+                max: SLOPE_SPEED_MAX,
+                gain,
+                inertia: SLOPE_SPEED_INERTIA,
+                physicsInertia: this.physics.inertia,
+            }, TM);
+        }
         let target = 1;
         if (this.hasElevatedTrack()) {
             const gain  = (this.def && this.def.slopeGain) ?? SLOPE_SPEED_GAIN[this.theme] ?? SLOPE_SPEED_GAIN_DEFAULT;
@@ -1579,6 +1617,7 @@ class TrainGame {
         this.generateRaceTerrain();
 
         this.train.worldX = 0;
+        this.train.s = 0;
         this.train.vx = 0;
         this.train.slopeMult = 1;
         this.opponent.slopeMult = 1;
@@ -1593,6 +1632,7 @@ class TrainGame {
 
         const slantDir = Math.random() < 0.5 ? 1 : -1;
         this.opponent.worldX = 0;
+        this.opponent.s = 0;
         this.opponent.vx = 0;
         this.opponent.slant = slantDir * 1.0;
         this.opponent.boostBudget = this.finishLineWorldX * 0.40;
@@ -1788,8 +1828,12 @@ class TrainGame {
     // (boost still works) and watches the rival's crowd board while they pull in.
     checkFinish() {
         const F = this.finishLineWorldX;
+        const pathMode = this.usesPath();
         for (const [body, who] of [[this.train, 'player'], [this.opponent, 'opponent']]) {
-            if (body.finished || body.worldX < F) continue;
+            const crossed = pathMode
+                ? PRS.crossedFinish(body, this.path)
+                : body.worldX >= F;
+            if (body.finished || !crossed) continue;
             body.finished = true;
             // Past the line the hill factor no longer applies, so fold its leftover (it decays slowly
             // after a late descent) into vx: the train keeps its ground speed instead of stepping down.
@@ -1803,7 +1847,9 @@ class TrainGame {
 
             const other = who === 'player' ? this.opponent : this.train;
             this.gameState.isRunning = false;
-            this.gameState.result = other.worldX >= F ? 'tie' : who === 'player' ? 'win' : 'lose';
+            this.gameState.result = pathMode
+                ? PRS.resultForFinisher(who, other, this.path)
+                : (other.worldX >= F ? 'tie' : who === 'player' ? 'win' : 'lose');
             if (!this.gameState.endTime) {
                 this.gameState.endTime = Date.now();
                 if (this.gameState.result === 'win' && !this._winSoundPlayed) {
@@ -1994,10 +2040,16 @@ class TrainGame {
         }
         const S = this.speedScale();
         const playerMult = T.finished ? 1 : this.speedMultFor(T, 'player');
-        T.worldX += T.vx * playerMult * S;
-        this.updateTrainVertical(T);
+        const playerStep = T.vx * playerMult * S;
+        if (this.usesPath()) {
+            PRS.advanceBodyOnPath(T, playerStep, this.path, this.pathLanes.player, TM);
+            PRS.spaceCartsOnPath(T, this.path, this.pathLanes.player, TRAIN_WIDTH, TM);
+        } else {
+            T.worldX += playerStep;
+            this.updateTrainVertical(T);
+        }
         T.y = TRACK_FRONT - TRAIN_HEIGHT - T.elev;
-        if (T.vx > 0 && !T.finished) this.gameState.distance += T.vx * playerMult * S;
+        if (T.vx > 0 && !T.finished) this.gameState.distance += playerStep;
 
         this.wheelFrame += Math.abs(T.vx) * this.wheelAnimationSpeed * S;
         if (this.wheelFrame >= TRAIN_SPRITES.wheels.length) this.wheelFrame = 0;
@@ -2055,8 +2107,15 @@ class TrainGame {
             }
             this.applyTrackGravity(O, ramp < 1 ? 0 : 0.2, OPPONENT_SPEED_CEILING);
         }
-        O.worldX += O.vx * S * (O.finished ? 1 : this.speedMultFor(O, 'opponent'));
-        this.updateTrainVertical(O);
+        const oppMult = O.finished ? 1 : this.speedMultFor(O, 'opponent');
+        const oppStep = O.vx * S * oppMult;
+        if (this.usesPath()) {
+            PRS.advanceBodyOnPath(O, oppStep, this.path, this.pathLanes.rival, TM);
+            PRS.spaceCartsOnPath(O, this.path, this.pathLanes.rival, TRAIN_WIDTH, TM);
+        } else {
+            O.worldX += oppStep;
+            this.updateTrainVertical(O);
+        }
         O.y = TRACK_BACK - TRAIN_HEIGHT - O.elev;
         O.wheelFrame += Math.abs(O.vx) * this.wheelAnimationSpeed * S;
         if (O.wheelFrame >= TRAIN_SPRITES.wheels.length) O.wheelFrame = 0;
