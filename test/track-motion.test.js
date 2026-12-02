@@ -1,5 +1,7 @@
 'use strict';
 
+const fs = require('node:fs');
+const path = require('node:path');
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
 const { createPolylinePath, pathFromElevation } = require('../track-path.js');
@@ -20,6 +22,15 @@ function assertFinitePose(pose) {
   assert.ok(Number.isFinite(pose.x), `x=${pose.x}`);
   assert.ok(Number.isFinite(pose.y), `y=${pose.y}`);
   assert.ok(Number.isFinite(pose.angle), `angle=${pose.angle}`);
+}
+
+/** Read game.js as text and pull a numeric const (avoids loading canvas/DOM in Node). */
+function readGameConst(name) {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'game.js'), 'utf8');
+  const re = new RegExp('const\\s+' + name + '\\s*=\\s*(-?[0-9]+(?:\\.[0-9]+)?)\\s*;');
+  const m = src.match(re);
+  assert.ok(m, `game.js must declare numeric const ${name}`);
+  return Number(m[1]);
 }
 
 /** game.js slopeSpeedMult target formula with dy/dx slope (for parity checks). */
@@ -94,6 +105,15 @@ describe('advanceS', () => {
     assert.throws(() => advanceS(0, Infinity, 1, path), /speed must be a finite number/);
     assert.throws(() => advanceS(0, 1, undefined, path), /dt must be a finite number/);
     assert.throws(() => advanceS(0, 1, 1, null), /path must be a TrackPath-like object/);
+  });
+});
+
+describe('DEFAULTS drift guard vs game.js', () => {
+  it('mirrors SLOPE_SPEED_* literals from game.js', () => {
+    approxEqual(DEFAULTS.SLOPE_SPEED_MIN, readGameConst('SLOPE_SPEED_MIN'));
+    approxEqual(DEFAULTS.SLOPE_SPEED_MAX, readGameConst('SLOPE_SPEED_MAX'));
+    approxEqual(DEFAULTS.SLOPE_SPEED_INERTIA, readGameConst('SLOPE_SPEED_INERTIA'));
+    approxEqual(DEFAULTS.SLOPE_SPEED_GAIN, readGameConst('SLOPE_SPEED_GAIN_DEFAULT'));
   });
 });
 
@@ -178,6 +198,11 @@ describe('trailS', () => {
 
   it('clamps at 0', () => {
     approxEqual(trailS(10, 40, path), 0);
+  });
+
+  it('clamps behind positions above finishS', () => {
+    // s beyond finish with a tiny dist → behind still above finishS.
+    approxEqual(trailS(path.finishS + 5, 1, path), path.finishS);
   });
 
   it('rejects negative dist and bad inputs', () => {
