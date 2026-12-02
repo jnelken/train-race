@@ -8,7 +8,7 @@ const { createPolylinePath } = require('../track-path.js');
 const TrackMotion = require('../track-motion.js');
 const PRS = require('../path-race-state.js');
 
-const { trailS } = TrackMotion;
+const { trailS, bodyPose } = TrackMotion;
 
 function approxEqual(a, b, tol = 1e-6) {
   assert.ok(Math.abs(a - b) <= tol, `expected ${a} ≈ ${b} (tol ${tol})`);
@@ -185,6 +185,34 @@ describe('PathRaceState — cart spacing', () => {
       assert.equal(cart.airborne, false);
       prev = cart.s;
     }
+  });
+});
+
+describe('PathRaceState — flat path lane elev vs TRACK_* draw', () => {
+  it('keeps elev at centerline y for both lanes on a flat path', () => {
+    const flat = createPolylinePath([
+      { x: 0, y: 0 },
+      { x: 500, y: 0 },
+    ]);
+    const lanes = PRS.laneOffsets(13);
+    const player = makeBody(lanes.player);
+    const rival = makeBody(lanes.rival);
+    PRS.advanceBodyOnPath(player, 100, flat, lanes.player, TrackMotion);
+    PRS.advanceBodyOnPath(rival, 100, flat, lanes.rival, TrackMotion);
+    PRS.spaceCartsOnPath(player, flat, lanes.player, 40, TrackMotion);
+    PRS.spaceCartsOnPath(rival, flat, lanes.rival, 40, TrackMotion);
+
+    approxEqual(player.elev, 0);
+    approxEqual(rival.elev, 0);
+    // Lane-parallel x still differs by the normal offset (±13 on flat +x → same x).
+    approxEqual(player.worldX, rival.worldX);
+    // Lane poses themselves are offset in y; elev must not copy that into TRACK_* space.
+    const playerLane = bodyPose(flat, player.s, lanes.player);
+    const rivalLane = bodyPose(flat, rival.s, lanes.rival);
+    approxEqual(playerLane.y, 13);
+    approxEqual(rivalLane.y, -13);
+    for (const cart of player.carts) approxEqual(cart.elev, 0);
+    for (const cart of rival.carts) approxEqual(cart.elev, 0);
   });
 });
 

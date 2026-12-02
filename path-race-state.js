@@ -90,6 +90,17 @@
   }
 
   /**
+   * Pose for current TrainGame draw: lane-parallel world x/angle from the offset
+   * rail, but elev from the centerline so TRACK_FRONT/TRACK_BACK lane placement is
+   * not double-counted with the path normal offset (rails rendering is a later slice).
+   */
+  function poseForCurrentDraw(path, s, laneOffset, TM) {
+    var lane = TM.bodyPose(path, s, laneOffset);
+    var center = TM.bodyPose(path, s, 0);
+    return { x: lane.x, y: center.y, angle: lane.angle, laneY: lane.y, centerY: center.y };
+  }
+
+  /**
    * Advance one body by arc length for a single game frame (dt = 1, matching worldX += vx*mult).
    * Writes s, worldX, elev, angle; clears airborne/vy. Returns advanceS result.
    */
@@ -105,7 +116,7 @@
     assertFiniteNumber('body.s', s0);
     var stepped = TM.advanceS(s0, speed, 1, path);
     body.s = stepped.s;
-    var pose = TM.bodyPose(path, body.s, laneOffset);
+    var pose = poseForCurrentDraw(path, body.s, laneOffset, TM);
     body.worldX = pose.x;
     body.elev = pose.y;
     body.angle = pose.angle;
@@ -131,7 +142,7 @@
     for (var i = 0; i < train.carts.length; i++) {
       var cart = train.carts[i];
       cart.s = TM.trailS(prevS, cartGap, path);
-      var pose = TM.bodyPose(path, cart.s, laneOffset);
+      var pose = poseForCurrentDraw(path, cart.s, laneOffset, TM);
       cart.centerX = pose.x;
       cart.elev = pose.y;
       cart.angle = pose.angle;
@@ -169,6 +180,7 @@
     buildPath: buildPath,
     laneOffsets: laneOffsets,
     applyPathSlopeMult: applyPathSlopeMult,
+    poseForCurrentDraw: poseForCurrentDraw,
     advanceBodyOnPath: advanceBodyOnPath,
     spaceCartsOnPath: spaceCartsOnPath,
     crossedFinish: crossedFinish,
