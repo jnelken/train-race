@@ -97,9 +97,11 @@ const SLOPE_SPEED_GAIN = { mountain: 1.3, candy: 0.8, sahara: 0.9 };
 
 // Path-mode lane half-separation (front/back tracks). Positive normal offset = player (front).
 const PATH_LANE_HALF = (TRACK_FRONT - TRACK_BACK) / 2;
-// Browser globals from track-motion.js / path-race-state.js (absent in Node unit tests of those modules).
+// Browser globals from track-motion.js / path-race-state.js / path-minimap.js
+// (absent in Node unit tests of those modules).
 const TM = (typeof TrackMotion !== 'undefined') ? TrackMotion : null;
 const PRS = (typeof PathRaceState !== 'undefined') ? PathRaceState : null;
+const PMAP = (typeof PathMinimap !== 'undefined') ? PathMinimap : null;
 
 function clamp01(v) { return Math.min(1, Math.max(0, v)); }
 
@@ -3118,6 +3120,12 @@ class TrainGame {
     }
 
     drawMinimap(ctx) {
+        // Path levels: draw the full 2D course and place markers by arc length s.
+        if (this.usesPath() && PMAP && this.path) {
+            this.drawPathMinimap(ctx);
+            return;
+        }
+
         const W = this.canvas.width;
         const isMountain = this.theme === 'mountain';
         const isCandy = this.theme === 'candy';
@@ -3215,6 +3223,67 @@ class TrainGame {
 
         if (!(mech && mech.hideOpponentOnMinimap)) drawMarker(this.opponent.worldX, '#3498db');
         drawMarker(this.train.worldX, '#e74c3c');
+    }
+
+    // 2D course minimap for def.path levels — markers by arc length, not worldX.
+    drawPathMinimap(ctx) {
+        const W = this.canvas.width;
+        const mapW = Math.round(Math.min(220, Math.max(140, W * 0.22)));
+        const mapH = 48;
+        const pad = 10;
+        const x0 = W - mapW - pad;
+        const y0 = pad;
+        const mech = this.def && this.def.mechanic;
+        // Match the legacy strip's pastel-sky readability rule (candy / sahara / lightHud).
+        const lightTheme = this.theme === 'candy' || this.theme === 'sahara'
+            || !!(this.def && this.def.lightHud);
+        const plan = PMAP.planHud(
+            this.path,
+            { x: x0, y: y0, w: mapW, h: mapH },
+            {
+                playerS: this.train.s == null ? 0 : this.train.s,
+                rivalS: this.opponent.s == null ? 0 : this.opponent.s,
+                hideOpponent: !!(mech && mech.hideOpponentOnMinimap),
+                lightHud: lightTheme,
+            },
+            { sampleCount: 96, pad: 4 }
+        );
+
+        ctx.fillStyle = plan.panel.fill;
+        ctx.fillRect(plan.panel.x, plan.panel.y, plan.panel.w, plan.panel.h);
+
+        const course = plan.course;
+        if (course.length >= 2) {
+            ctx.beginPath();
+            ctx.moveTo(course[0].x, course[0].y);
+            for (let i = 1; i < course.length; i++) {
+                ctx.lineTo(course[i].x, course[i].y);
+            }
+            ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+        }
+
+        if (plan.ticks.length) {
+            ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            for (const t of plan.ticks) {
+                ctx.moveTo(t.x0, t.y0);
+                ctx.lineTo(t.x1, t.y1);
+            }
+            ctx.stroke();
+        }
+
+        for (const m of plan.markers) {
+            ctx.beginPath();
+            ctx.arc(m.x, m.y, 3.5, 0, Math.PI * 2);
+            ctx.fillStyle = m.color;
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+            ctx.lineWidth = 1;
+            ctx.stroke();
+        }
     }
 
     drawResult(ctx) {
