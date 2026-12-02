@@ -270,8 +270,14 @@ describe('TrainGame path-minimap wiring (source contract — canvas-free)', () =
     assert.match(src, /PMAP\.planHud/);
     assert.match(src, /hideOpponent:\s*!!\(mech\s*&&\s*mech\.hideOpponentOnMinimap\)/);
     assert.match(src, /drawPathMinimap\(ctx\)/);
+    // Pastel-sky panel rule must match the legacy strip (candy / sahara / lightHud).
+    assert.match(
+      src,
+      /lightTheme = this\.theme === 'candy' \|\| this\.theme === 'sahara'\s*\|\|\s*!!\(this\.def && this\.def\.lightHud\)/
+    );
     // Legacy elevation strip must remain for non-path races.
     assert.match(src, /getVisualElevation/);
     assert.match(src, /drawMarker\(this\.train\.worldX/);
+    assert.match(src, /mech\.minimapMarks/);
   });
 });

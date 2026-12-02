@@ -3234,6 +3234,9 @@ class TrainGame {
         const x0 = W - mapW - pad;
         const y0 = pad;
         const mech = this.def && this.def.mechanic;
+        // Match the legacy strip's pastel-sky readability rule (candy / sahara / lightHud).
+        const lightTheme = this.theme === 'candy' || this.theme === 'sahara'
+            || !!(this.def && this.def.lightHud);
         const plan = PMAP.planHud(
             this.path,
             { x: x0, y: y0, w: mapW, h: mapH },
@@ -3241,7 +3244,7 @@ class TrainGame {
                 playerS: this.train.s == null ? 0 : this.train.s,
                 rivalS: this.opponent.s == null ? 0 : this.opponent.s,
                 hideOpponent: !!(mech && mech.hideOpponentOnMinimap),
-                lightHud: !!(this.def && this.def.lightHud),
+                lightHud: lightTheme,
             },
             { sampleCount: 96, pad: 4 }
         );
