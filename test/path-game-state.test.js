@@ -281,3 +281,28 @@ describe('index.html loads path modules before game.js', () => {
     assert.ok(iPath >= 0 && iMotion > iPath && iState > iMotion && iGame > iState);
   });
 });
+
+describe('TrainGame wiring (source contract — canvas-free)', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'game.js'), 'utf8');
+
+  it('path mode advances both trains and spaces carts via PathRaceState', () => {
+    assert.ok(src.includes('usesPath()'));
+    assert.ok(src.includes('PRS.advanceBodyOnPath'));
+    assert.ok(src.includes('PRS.spaceCartsOnPath'));
+    assert.ok(src.includes('this.pathLanes.player'));
+    assert.ok(src.includes('this.pathLanes.rival'));
+    // Both player and opponent branches must call the helpers (two occurrences each).
+    assert.equal((src.match(/PRS\.advanceBodyOnPath/g) || []).length, 2);
+    assert.equal((src.match(/PRS\.spaceCartsOnPath/g) || []).length, 2);
+  });
+
+  it('checkFinish and slopeSpeedMult delegate to PathRaceState in path mode', () => {
+    assert.ok(src.includes('PRS.crossedFinish'));
+    assert.ok(src.includes('PRS.resultForFinisher'));
+    assert.ok(src.includes('PRS.applyPathSlopeMult'));
+    assert.ok(src.includes('PRS.buildPath'));
+    // Path mode must not select the mountain elevated draw branch.
+    assert.match(src, /usesPath\(\)\s*\{\s*return\s+!!\(this\.path/);
+    assert.match(src, /if\s*\(this\.usesPath\(\)\)\s*return\s+false;/);
+  });
+});

@@ -833,7 +833,9 @@ class TrainGame {
     }
 
     hasElevatedTrack() {
-        if (this.usesPath()) return true;
+        // Path mode keeps the legacy flat-rail draw path until the rails/ground
+        // rendering slice lands. Slope speed still uses path.incline via usesPath().
+        if (this.usesPath()) return false;
         if (this.def) return !!this.terrain;
         if (this.theme === 'mountain' || this.theme === 'candy') return true;
         if (this.theme === 'sahara') return this.saharaHills.length > 0;
