@@ -858,8 +858,12 @@ class TrainGame {
     smoothPathBodyAngles(body) {
         if (!PRE || !this.path || !body) return;
         const angleTarget = (s) => {
-            // Stations stay flat and upright even when the approach is banked.
-            if (PST && this.stations && PST.stationContaining(s, this.stations)) return 0;
+            // Flatten only inside a station span whose path geometry is already flat, so
+            // trains do not leave sloped rails before the lead-out / start pad.
+            if (PST && this.stations && PST.stationContaining(s, this.stations)
+                && Math.abs(this.path.incline(s)) <= 0.08) {
+                return 0;
+            }
             return PRE.canvasBodyAngle(this.path, s);
         };
         const target = angleTarget(body.s == null ? 0 : body.s);
@@ -1236,25 +1240,47 @@ class TrainGame {
     spawnStationCrowd() {
         const out = [];
         const skins = ['#f5c98b', '#e0ac69', '#c68642', '#8d5524', '#ffdbac'];
+        const person = (st, lane, x, fy) => ({
+            station: st.name, lane, boards: st.name === 'finish' ? (lane === 'back' ? 'opponent' : 'player') : null,
+            state: 'wait',
+            x, fy,
+            color: `hsl(${Math.floor(Math.random() * 360)},65%,58%)`,
+            skin: skins[Math.floor(Math.random() * skins.length)],
+            hair: ['#2b1d12', '#5b3a1f', '#c9a227', '#1a1a1a', '#8c3b1d'][Math.floor(Math.random() * 5)],
+            phase: Math.random() * Math.PI * 2,
+            speed: 1.5 + Math.random() * 1.1,
+            delay: Math.floor(Math.random() * 150),
+            bag: Math.random() < 0.35,
+            doorX: 0, enter: 0, scale: 1, alpha: 1,
+        });
         const make = (st, lane, count, lo, hi) => {
             const edge = this.platformEdgeY(lane);
             for (let i = 0; i < count; i++) {
-                out.push({
-                    station: st.name, lane, boards: st.name === 'finish' ? (lane === 'back' ? 'opponent' : 'player') : null,
-                    state: 'wait',
-                    x: lo + ((i + Math.random() * 0.85) / count) * (hi - lo),
-                    fy: edge + 3 + Math.random() * (PLATFORM_SURFACE - 5),
-                    color: `hsl(${Math.floor(Math.random() * 360)},65%,58%)`,
-                    skin: skins[Math.floor(Math.random() * skins.length)],
-                    hair: ['#2b1d12', '#5b3a1f', '#c9a227', '#1a1a1a', '#8c3b1d'][Math.floor(Math.random() * 5)],
-                    phase: Math.random() * Math.PI * 2,
-                    speed: 1.5 + Math.random() * 1.1,
-                    delay: Math.floor(Math.random() * 150),
-                    bag: Math.random() < 0.35,
-                    doorX: 0, enter: 0, scale: 1, alpha: 1,
-                });
+                const x = lo + ((i + Math.random() * 0.85) / count) * (hi - lo);
+                out.push(person(st, lane, x, edge + 3 + Math.random() * (PLATFORM_SURFACE - 5)));
             }
         };
+        // Path mode: place crowds by arc length so back-tracks / loops keep people on the platform.
+        if (this.usesPath() && PST && this.path) {
+            const extent = PST.pathLength(this.path);
+            const makePath = (st, lane, count, sLo, sHi) => {
+                const edge = this.platformEdgeY(lane);
+                const a = Math.max(0, Math.min(sLo, sHi));
+                const b = Math.min(extent, Math.max(sLo, sHi));
+                for (let i = 0; i < count; i++) {
+                    const t = count <= 1 ? 0.5 : (i + Math.random() * 0.85) / count;
+                    const s = a + t * Math.max(0, b - a);
+                    const p = this.path.point(s);
+                    // Match drawPathPlatform deck (edge - pathY); getElevation is 0 in path mode.
+                    out.push(person(st, lane, p.x, edge + 3 + Math.random() * (PLATFORM_SURFACE - 5) - p.y));
+                }
+            };
+            const fin = this.stations.finish;
+            makePath(fin, 'front', 12, fin.stopS - 900, fin.stopS + 200);
+            makePath(fin, 'back', 7, fin.stopS - 900, fin.stopS + 200);
+            makePath(this.stations.start, 'front', 6, -900, 140);
+            return out;
+        }
         const fin = this.stations.finish;
         make(fin, 'front', 12, fin.stopX - 900, fin.stopX + 200);
         make(fin, 'back', 7, fin.stopX - 900, fin.stopX + 200);

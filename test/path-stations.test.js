@@ -190,7 +190,10 @@ describe('station arrival race (loop + back-track)', () => {
     assert.ok(player.s > pathWithLead.finishS, 'player must coast past finishS');
     assert.ok(rival.s > pathWithLead.finishS, 'rival must coast past finishS');
     assert.ok(player.s <= pathWithLead.length + 1e-6);
-    assert.ok(Math.abs(player.s - stations.finish.stopS) < 80 || player.s >= stations.finish.stopS - 80);
+    assert.ok(Math.abs(player.s - stations.finish.stopS) < 80,
+      `player stop ${player.s} not within 80 of stopS ${stations.finish.stopS}`);
+    assert.ok(Math.abs(rival.s - stations.finish.stopS) < 80,
+      `rival stop ${rival.s} not within 80 of stopS ${stations.finish.stopS}`);
     return { player, rival, result, pathWithLead, stations };
   }
 
