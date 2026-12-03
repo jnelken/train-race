@@ -1272,7 +1272,9 @@ class TrainGame {
                     const p = this.path.point(s);
                     // Same doorway-aligned deck as drawPathPlatform / drawPathTrain.
                     const deck = this.pathPlatformEdgeY(s, lane);
-                    out.push(person(st, lane, p.x, deck + 3 + Math.random() * (PLATFORM_SURFACE - 5)));
+                    const personObj = person(st, lane, p.x, deck + 3 + Math.random() * (PLATFORM_SURFACE - 5));
+                    personObj.pathCrowd = true;
+                    out.push(personObj);
                 }
             };
             const fin = this.stations.finish;
@@ -1420,8 +1422,15 @@ class TrainGame {
     // Choose the doorway a passenger heads for: one of the three nearest on that train's platform side.
     pickDoor(p, body, st) {
         const doors = [];
+        // Path bodies store the consist center (same as drawPathTrain pivot); legacy worldX is the left edge.
+        const pathMode = this.usesPath();
         for (let i = 0; i <= 8; i++) {
-            const left = i === 0 ? body.worldX : (body.carts[i - 1] ? body.carts[i - 1].centerX - TRAIN_WIDTH / 2 : null);
+            let left = null;
+            if (i === 0) {
+                left = pathMode ? body.worldX - TRAIN_WIDTH / 2 : body.worldX;
+            } else if (body.carts[i - 1]) {
+                left = body.carts[i - 1].centerX - TRAIN_WIDTH / 2;
+            }
             if (left === null) continue;
             for (const dx of TRAIN_RIG.doorX) {
                 const x = left + dx;
@@ -1697,13 +1706,14 @@ class TrainGame {
 
     drawPerson(ctx, p) {
         if (p.alpha <= 0) return;
-        const sx = this.worldToScreen(p.x);
+        // Path crowds share pathWorldToScreenX with platforms; fy is already doorway-aligned.
+        const sx = p.pathCrowd ? this.pathWorldToScreenX(p.x) : this.worldToScreen(p.x);
         if (sx < -24 || sx > this.canvas.width + 24) return;
         const t = Date.now() / 1000 + p.phase;
         const walking = p.state === 'along' || p.state === 'enter';
         const bounce = walking ? Math.abs(Math.sin(t * 9)) * 3 : Math.sin(t * 1.3) * 0.5;
         const swing = walking ? Math.sin(t * 9) * 3 : 0;
-        const y = p.fy - this.getElevation(p.x);
+        const y = p.pathCrowd ? p.fy : (p.fy - this.getElevation(p.x));
         ctx.save();
         ctx.globalAlpha = p.alpha;
         ctx.translate(sx, y);
