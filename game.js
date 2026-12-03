@@ -3299,12 +3299,24 @@ class TrainGame {
         const O = this.opponent;
         if (!this.raceStarted || this.paused || this.gameState.result || O.finished) return;
         const W = this.canvas.width, H = this.canvas.height;
-        const top = O.y + (this.hasElevatedTrack() ? this.cameraY : 0);   // the rival's screen y
+        // Match the draw transform: elevated and path mode both translate by cameraY.
+        let top;
+        let cx;
+        let gap;
+        if (this.usesPath() && this.path) {
+            const laneY = this.path.offset(O.s == null ? 0 : O.s, this.pathLanes.rival).y;
+            top = this.pathDrawY(laneY) + this.cameraY - TRAIN_HEIGHT;
+            cx = Math.min(W - 200, Math.max(46, this.pathWorldToScreenX(O.worldX)));
+            const playerLaneY = this.path.offset(this.train.s == null ? 0 : this.train.s, this.pathLanes.player).y;
+            gap = Math.round(Math.abs(laneY - playerLaneY));
+        } else {
+            top = O.y + (this.hasElevatedTrack() ? this.cameraY : 0);   // the rival's screen y
+            cx = Math.min(W - 200, Math.max(46, this.worldToScreen(O.worldX) + TRAIN_WIDTH / 2));
+            gap = Math.round(Math.abs(O.elev - this.train.elev));
+        }
         const above = top + TRAIN_HEIGHT < 6, below = top > H - 6;
         if (!above && !below) return;
-        const cx = Math.min(W - 200, Math.max(46, this.worldToScreen(O.worldX) + TRAIN_WIDTH / 2));
         const y = above ? 24 : H - 24, dir = above ? -1 : 1;
-        const gap = Math.round(Math.abs(O.elev - this.train.elev));
         ctx.save();
         ctx.globalAlpha = 0.85 + 0.15 * Math.sin(Date.now() / 220);
         ctx.fillStyle = 'rgba(16,26,44,0.82)';

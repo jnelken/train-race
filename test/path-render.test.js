@@ -169,11 +169,13 @@ describe('PathRender — visibleSpan', () => {
     ]);
     const half = 900;
     const span = PRE.visibleSpan(path, [100, 4000], half);
-    assert.ok(span.s0 <= 100 - half + 1e-9);
-    assert.ok(span.s1 >= 4000 + half - 1e-9);
+    // Near s=0 the window clamps; still must reach the rival's padded window.
+    approxEqual(span.s0, 0, 1e-9);
+    assert.ok(span.s1 >= Math.min(path.finishS, 4000 + half) - 1e-9);
     // A player-only window would miss the rival.
     const playerOnly = PRE.visibleWindow(path, 100, half);
     assert.ok(playerOnly.s1 < 4000 - 10);
+    assert.ok(span.s1 > playerOnly.s1 + 10);
   });
 });
 
