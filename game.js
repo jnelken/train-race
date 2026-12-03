@@ -2815,10 +2815,8 @@ class TrainGame {
     drawPathGround(ctx) {
         if (!PRE || !this.path) return;
         const W = this.canvas.width, H = this.canvas.height;
-        const win = PRE.visibleSpan(this.path, [
-            this.train.s == null ? 0 : this.train.s,
-            this.opponent.s == null ? 0 : this.opponent.s,
-        ]);
+        // Full [0, finishS]: a loop can re-enter the viewport far from both trains.
+        const win = { s0: 0, s1: this.path.finishS };
         // Deep enough that the ribbon covers the viewport bottom without a soft-floor rect
         // that would climb over the horizon when cameraY goes negative.
         const poly = PRE.groundPolygon(this.path, win.s0, win.s1, {
@@ -2890,10 +2888,9 @@ class TrainGame {
         if (!PRE || !this.path) return;
         const candy = this.theme === 'candy' || (this.def && this.def.track && this.theme === 'candy');
         const colors = this.trackColors(!!(this.def && this.def.lightHud) || candy);
-        const win = PRE.visibleSpan(this.path, [
-            this.train.s == null ? 0 : this.train.s,
-            this.opponent.s == null ? 0 : this.opponent.s,
-        ]);
+        // Full path so a loop/back-track section still has rails when it re-enters view
+        // far from both trains' arc-length windows.
+        const win = { s0: 0, s1: this.path.finishS };
         const ties = PRE.tiePoses(this.path, laneOffset, win.s0, win.s1);
         ctx.fillStyle = colors.tie;
         for (const tie of ties) {
