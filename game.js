@@ -1274,6 +1274,8 @@ class TrainGame {
                     const deck = this.pathPlatformEdgeY(s, lane);
                     const personObj = person(st, lane, p.x, deck + 3 + Math.random() * (PLATFORM_SURFACE - 5));
                     personObj.pathCrowd = true;
+                    personObj.s = s;
+                    personObj.fyOffset = personObj.fy - deck;
                     out.push(personObj);
                 }
             };
@@ -1390,6 +1392,23 @@ class TrainGame {
             } else if (p.state === 'along') {
                 const dx = p.doorX - p.x;
                 p.x += Math.sign(dx) * Math.min(Math.abs(dx), step);
+                // Path crowds: keep feet on the lane deck while walking along a curved lead-out.
+                if (p.pathCrowd && this.path && typeof p.s === 'number') {
+                    const ds = Math.sign(dx) * Math.min(Math.abs(dx), step);
+                    p.s = Math.max(0, Math.min(PST.pathLength(this.path), p.s + ds));
+                    const nearest = this.path.point(p.s);
+                    // Prefer the s whose world x matches the walked x when the spur is flat ±x.
+                    let bestS = p.s;
+                    let bestErr = Math.abs(nearest.x - p.x);
+                    for (const probe of [p.s - step, p.s, p.s + step]) {
+                        if (probe < 0 || probe > PST.pathLength(this.path)) continue;
+                        const err = Math.abs(this.path.point(probe).x - p.x);
+                        if (err < bestErr) { bestErr = err; bestS = probe; }
+                    }
+                    p.s = bestS;
+                    const deck = this.pathPlatformEdgeY(p.s, p.lane);
+                    p.fy = deck + (p.fyOffset == null ? 3 : p.fyOffset);
+                }
                 if (Math.abs(dx) <= step) p.state = 'enter';
             } else if (p.state === 'enter') {
                 // Step through the doorway: the deck is flush with the floor, so they walk straight
