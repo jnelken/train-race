@@ -1264,15 +1264,15 @@ class TrainGame {
         if (this.usesPath() && PST && this.path) {
             const extent = PST.pathLength(this.path);
             const makePath = (st, lane, count, sLo, sHi) => {
-                const edge = this.platformEdgeY(lane);
                 const a = Math.max(0, Math.min(sLo, sHi));
                 const b = Math.min(extent, Math.max(sLo, sHi));
                 for (let i = 0; i < count; i++) {
                     const t = count <= 1 ? 0.5 : (i + Math.random() * 0.85) / count;
                     const s = a + t * Math.max(0, b - a);
                     const p = this.path.point(s);
-                    // Match drawPathPlatform deck (edge - pathY); getElevation is 0 in path mode.
-                    out.push(person(st, lane, p.x, edge + 3 + Math.random() * (PLATFORM_SURFACE - 5) - p.y));
+                    // Same doorway-aligned deck as drawPathPlatform / drawPathTrain.
+                    const deck = this.pathPlatformEdgeY(s, lane);
+                    out.push(person(st, lane, p.x, deck + 3 + Math.random() * (PLATFORM_SURFACE - 5)));
                 }
             };
             const fin = this.stations.finish;
@@ -1462,34 +1462,43 @@ class TrainGame {
         }
     }
 
-    // Path-mode platform: sample along arc length so loops/back-tracks stay coherent.
+    // Deck screen y for a path-mode station lane: same pivot as drawPathTrain/Carts
+    // (pathDrawY(laneY)) plus the doorway floor offset from TRAIN_RIG.
+    pathPlatformEdgeY(s, lane) {
+        const laneOffset = lane === 'back' ? this.pathLanes.rival : this.pathLanes.player;
+        const laneY = this.path.offset(s, laneOffset).y;
+        return this.pathDrawY(laneY) - TRAIN_HEIGHT + TRAIN_RIG.doorFloorY;
+    }
+
+    // Path-mode platform: sample along arc length; deck height matches the lane train doors.
     drawPathPlatform(ctx, st, W, lane, samples) {
         if (!samples || samples.length < 2) return;
         const back = lane === 'back';
-        const edge = this.platformEdgeY(lane);
-        const deckBot = edge + PLATFORM_SURFACE;
-        const faceBot = deckBot + (back ? 22 : PLATFORM_FACE);
-        const pts = samples.map(p => [this.pathWorldToScreenX(p.x), p.y]);
-        const poly = (top, bottom, color) => {
+        const face = back ? 22 : PLATFORM_FACE;
+        const pts = samples.map(p => ({
+            sx: this.pathWorldToScreenX(p.x),
+            edge: this.pathPlatformEdgeY(p.s, lane),
+        }));
+        const poly = (topOff, botOff, color) => {
             ctx.fillStyle = color;
             ctx.beginPath();
-            pts.forEach(([sx, e], i) => (i ? ctx.lineTo(sx, top - e) : ctx.moveTo(sx, top - e)));
-            for (let i = pts.length - 1; i >= 0; i--) ctx.lineTo(pts[i][0], bottom - pts[i][1]);
+            pts.forEach((pt, i) => (i ? ctx.lineTo(pt.sx, pt.edge + topOff) : ctx.moveTo(pt.sx, pt.edge + topOff)));
+            for (let i = pts.length - 1; i >= 0; i--) ctx.lineTo(pts[i].sx, pts[i].edge + botOff);
             ctx.closePath();
             ctx.fill();
         };
-        poly(deckBot, faceBot, back ? '#59616a' : '#6c747d');
-        poly(edge, deckBot, back ? '#98a0a8' : '#aab2ba');
-        poly(deckBot - 2.5, deckBot, '#f1c40f');
-        poly(faceBot - 6, faceBot, 'rgba(0,0,0,0.22)');
-        if (!back) poly(deckBot + 3, deckBot + 8, 'rgba(30,38,48,0.4)');
+        poly(PLATFORM_SURFACE, PLATFORM_SURFACE + face, back ? '#59616a' : '#6c747d');
+        poly(0, PLATFORM_SURFACE, back ? '#98a0a8' : '#aab2ba');
+        poly(PLATFORM_SURFACE - 2.5, PLATFORM_SURFACE, '#f1c40f');
+        poly(PLATFORM_SURFACE + face - 6, PLATFORM_SURFACE + face, 'rgba(0,0,0,0.22)');
+        if (!back) poly(PLATFORM_SURFACE + 3, PLATFORM_SURFACE + 8, 'rgba(30,38,48,0.4)');
     }
 
     drawPathCanopy(ctx, st, W, samples) {
         if (!samples || samples.length < 2) return;
-        const stop = this.path.point(st.stopS);
-        const roofY = 138 - stop.y;
-        const deckFront = this.platformEdgeY('front') + PLATFORM_SURFACE;
+        const stopEdge = this.pathPlatformEdgeY(st.stopS, 'front');
+        const roofY = stopEdge - (PLATFORM_SURFACE + 40);
+        const deckFront = stopEdge + PLATFORM_SURFACE;
         const xs = samples.map(p => this.pathWorldToScreenX(p.x));
         const a = Math.max(Math.min(...xs), -40);
         const b = Math.min(Math.max(...xs), W + 40);
@@ -1498,13 +1507,14 @@ class TrainGame {
         for (let i = 0; i < samples.length; i += Math.max(1, Math.floor(samples.length / 6))) {
             const sx = xs[i];
             if (sx < -20 || sx > W + 20) continue;
-            const e = samples[i].y;
+            const edge = this.pathPlatformEdgeY(samples[i].s, 'front');
+            const deck = edge + PLATFORM_SURFACE;
             ctx.fillStyle = '#56626e';
-            ctx.fillRect(sx - 3, roofY + 8, 6, deckFront - e - roofY - 8);
+            ctx.fillRect(sx - 3, roofY + 8, 6, deck - roofY - 8);
             ctx.fillStyle = '#7b8896';
-            ctx.fillRect(sx - 3, roofY + 8, 2, deckFront - e - roofY - 8);
+            ctx.fillRect(sx - 3, roofY + 8, 2, deck - roofY - 8);
             ctx.fillStyle = '#3d4650';
-            ctx.fillRect(sx - 6, deckFront - e - 3, 12, 4);
+            ctx.fillRect(sx - 6, deck - 3, 12, 4);
         }
         ctx.fillStyle = '#38424d';
         ctx.fillRect(a, roofY, b - a, 9);
