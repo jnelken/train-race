@@ -2815,7 +2815,10 @@ class TrainGame {
     drawPathGround(ctx) {
         if (!PRE || !this.path) return;
         const W = this.canvas.width, H = this.canvas.height;
-        const win = PRE.visibleWindow(this.path, this.train.s == null ? 0 : this.train.s);
+        const win = PRE.visibleSpan(this.path, [
+            this.train.s == null ? 0 : this.train.s,
+            this.opponent.s == null ? 0 : this.opponent.s,
+        ]);
         // Deep enough that the ribbon covers the viewport bottom without a soft-floor rect
         // that would climb over the horizon when cameraY goes negative.
         const poly = PRE.groundPolygon(this.path, win.s0, win.s1, {
@@ -2887,7 +2890,10 @@ class TrainGame {
         if (!PRE || !this.path) return;
         const candy = this.theme === 'candy' || (this.def && this.def.track && this.theme === 'candy');
         const colors = this.trackColors(!!(this.def && this.def.lightHud) || candy);
-        const win = PRE.visibleWindow(this.path, this.train.s == null ? 0 : this.train.s);
+        const win = PRE.visibleSpan(this.path, [
+            this.train.s == null ? 0 : this.train.s,
+            this.opponent.s == null ? 0 : this.opponent.s,
+        ]);
         const ties = PRE.tiePoses(this.path, laneOffset, win.s0, win.s1);
         ctx.fillStyle = colors.tie;
         for (const tie of ties) {

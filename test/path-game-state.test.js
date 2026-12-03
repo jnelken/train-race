@@ -350,6 +350,9 @@ describe('TrainGame wiring (source contract — canvas-free)', () => {
     assert.ok(src.includes('PRE.railPolylines'));
     assert.ok(src.includes('PRE.tiePoses'));
     assert.ok(src.includes('PRE.groundPolygon'));
+    assert.ok(src.includes('PRE.visibleSpan'));
+    assert.match(src, /drawPathTrack[\s\S]*?PRE\.visibleSpan/);
+    assert.match(src, /drawPathGround[\s\S]*?PRE\.visibleSpan/);
     // Lane separation owner is path-normal world y + shared PATH_DRAW_BASE (not TRACK_* ± elev).
     assert.match(src, /PATH_DRAW_BASE\s*=\s*\(TRACK_FRONT\s*\+\s*TRACK_BACK\)\s*\/\s*2/);
     assert.match(src, /pathDrawY\(worldY\)\s*\{\s*return\s+PATH_DRAW_BASE\s*-\s*worldY/);

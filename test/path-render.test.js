@@ -161,6 +161,22 @@ describe('PathRender — camera target', () => {
   });
 });
 
+describe('PathRender — visibleSpan', () => {
+  it('covers both player and rival windows on a long path', () => {
+    const path = createPolylinePath([
+      { x: 0, y: 0 },
+      { x: 5000, y: 0 },
+    ]);
+    const half = 900;
+    const span = PRE.visibleSpan(path, [100, 4000], half);
+    assert.ok(span.s0 <= 100 - half + 1e-9);
+    assert.ok(span.s1 >= 4000 + half - 1e-9);
+    // A player-only window would miss the rival.
+    const playerOnly = PRE.visibleWindow(path, 100, half);
+    assert.ok(playerOnly.s1 < 4000 - 10);
+  });
+});
+
 describe('PathRender — pathGrade', () => {
   it('matches |ty/tx| and exceeds 1 on a near-vertical face', () => {
     const climb = createPolylinePath([

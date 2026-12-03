@@ -71,6 +71,30 @@
   }
 
   /**
+   * Union of visible windows around one or more arc-length centers (player + rival).
+   * Keeps rails under a far-ahead rival on loops/back-tracks without sampling the whole path.
+   * @param {object} path
+   * @param {number[]} centers
+   * @param {number} [halfLength]
+   */
+  function visibleSpan(path, centers, halfLength) {
+    assertPath(path);
+    if (!Array.isArray(centers) || centers.length === 0) {
+      throw new TypeError('centers must be a non-empty array of arc lengths');
+    }
+    var s0 = Infinity;
+    var s1 = -Infinity;
+    var finishS = path.finishS;
+    for (var i = 0; i < centers.length; i++) {
+      assertFiniteNumber('centers[' + i + ']', centers[i]);
+      var w = visibleWindow(path, centers[i], halfLength);
+      if (w.s0 < s0) s0 = w.s0;
+      if (w.s1 > s1) s1 = w.s1;
+    }
+    return { s0: s0, s1: s1, finishS: finishS };
+  }
+
+  /**
    * Sample an offset rail polyline over [s0, s1] at equal arc-length steps.
    * Always includes both endpoints.
    * @returns {Array<{x:number,y:number,s:number}>}
@@ -267,6 +291,7 @@
 
   return {
     visibleWindow: visibleWindow,
+    visibleSpan: visibleSpan,
     railPolyline: railPolyline,
     railPolylines: railPolylines,
     tiePoses: tiePoses,
