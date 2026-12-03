@@ -114,12 +114,11 @@ describe('PathRender — body angle', () => {
   });
 });
 
-describe('PathRender — ground polygon on back-track', () => {
+describe('PathRender — ground on back-track', () => {
   it('does not collapse the ground polygon on a back-tracking section', () => {
     const path = makeBackTrackPath();
     const poly = PRE.groundPolygon(path, 0, path.finishS, { depth: 40, sampleStep: 4 });
     assert.ok(poly.length >= 8);
-    // Unique (x,y) samples on the top edge (first half of closed ring).
     const topCount = poly.length / 2;
     const top = poly.slice(0, topCount);
     let area = 0;
@@ -131,12 +130,38 @@ describe('PathRender — ground polygon on back-track', () => {
     area = Math.abs(area) / 2;
     assert.ok(area > 500, `back-track ground area collapsed to ${area}`);
 
-    // x is non-monotone along the top edge (back-track signature).
     let sawDecrease = false;
     for (let i = 1; i < top.length; i++) {
       if (top[i].x < top[i - 1].x - 1e-6) sawDecrease = true;
     }
     assert.equal(sawDecrease, true);
+  });
+
+  it('groundQuads cover both branches of a back-track without relying on one fill', () => {
+    const path = makeBackTrackPath();
+    const depth = 40;
+    const quads = PRE.groundQuads(path, 0, path.finishS, { depth: depth, sampleStep: 4 });
+    assert.ok(quads.length >= 4);
+
+    // Probe midpoints of the outbound (y≈0) and return (y≈40) horizontal segments.
+    const probes = [
+      { x: 50, y: 0 },
+      { x: 50, y: 40 },
+    ];
+    function covers(quad, p) {
+      // Axis-aligned-ish coverage: p.y between top and bottom, p.x between the two tops' x range.
+      const ys = quad.map((q) => q.y);
+      const xs = quad.map((q) => q.x);
+      const minY = Math.min(...ys);
+      const maxY = Math.max(...ys);
+      const minX = Math.min(...xs);
+      const maxX = Math.max(...xs);
+      return p.x >= minX - 1 && p.x <= maxX + 1 && p.y <= maxY + 1 && p.y >= minY - 1;
+    }
+    for (const probe of probes) {
+      const hit = quads.some((q) => covers(q, probe) || covers(q, { x: probe.x, y: probe.y - depth / 2 }));
+      assert.ok(hit, `expected a ground quad under back-track probe ${JSON.stringify(probe)}`);
+    }
   });
 });
 

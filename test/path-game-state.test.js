@@ -349,10 +349,10 @@ describe('TrainGame wiring (source contract — canvas-free)', () => {
     assert.ok(src.includes('PATH_DRAW_BASE'));
     assert.ok(src.includes('PRE.railPolylines'));
     assert.ok(src.includes('PRE.tiePoses'));
-    assert.ok(src.includes('PRE.groundPolygon'));
+    assert.ok(src.includes('PRE.groundQuads'));
     // Rails/ground sample the full path (loops can re-enter far from both trains).
     assert.match(src, /drawPathTrack[\s\S]*?s0:\s*0,\s*s1:\s*this\.path\.finishS/);
-    assert.match(src, /drawPathGround[\s\S]*?s0:\s*0,\s*s1:\s*this\.path\.finishS/);
+    assert.match(src, /drawPathGround[\s\S]*?PRE\.groundQuads\(this\.path,\s*0,\s*this\.path\.finishS/);
     // Lane separation owner is path-normal world y + shared PATH_DRAW_BASE (not TRACK_* ± elev).
     assert.match(src, /PATH_DRAW_BASE\s*=\s*\(TRACK_FRONT\s*\+\s*TRACK_BACK\)\s*\/\s*2/);
     assert.match(src, /pathDrawY\(worldY\)\s*\{\s*return\s+PATH_DRAW_BASE\s*-\s*worldY/);
@@ -375,9 +375,9 @@ describe('TrainGame wiring (source contract — canvas-free)', () => {
     }
     // Independent cart culling (no early break) so looped carts can re-enter view.
     assert.match(src, /drawPathCarts[\s\S]*?if \(pivotX \+ TRAIN_WIDTH \/ 2 < 0 \|\| pivotX - TRAIN_WIDTH \/ 2 > W\) continue/);
-    // Ground ribbon extends to viewport edges when the path window is clamped.
-    assert.match(src, /drawPathGround[\s\S]*?top\.unshift\(\{\s*x:\s*-pad/);
-    assert.match(src, /drawPathGround[\s\S]*?top\.push\(\{\s*x:\s*W\s*\+\s*pad/);
+    // Endpoint pads keep short paths filling the screen edges.
+    assert.match(src, /drawPathGround[\s\S]*?-pad/);
+    assert.match(src, /drawPathGround[\s\S]*?W\s*\+\s*pad/);
     // Path-mode finish marker uses path.point(finishS), not finishLineWorldX.
     assert.match(
       src,

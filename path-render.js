@@ -190,6 +190,8 @@
    * Closed ground-fill polygon that follows the path over [s0, s1].
    * Top edge = centerline samples; bottom edge = same samples shifted by world-down depth.
    * Arc-length sampling keeps back-tracking / loops from collapsing into an x-keyed strip.
+   * Prefer groundQuads for canvas fills — a single self-overlapping polygon can cancel
+   * under the default nonzero fill rule on back-tracking paths.
    * @returns {Array<{x:number,y:number}>}
    */
   function groundPolygon(path, s0, s1, opts) {
@@ -212,6 +214,35 @@
       poly.push({ x: top[j].x, y: top[j].y - depth });
     }
     return poly;
+  }
+
+  /**
+   * Ground as consecutive quads along arc length (no self-overlapping fill).
+   * Each quad is [top_i, top_{i+1}, bot_{i+1}, bot_i] with bot = top - depth in world y.
+   * @returns {Array<Array<{x:number,y:number}>>}
+   */
+  function groundQuads(path, s0, s1, opts) {
+    assertPath(path);
+    assertFiniteNumber('s0', s0);
+    assertFiniteNumber('s1', s1);
+    opts = opts || {};
+    var depth = opts.depth == null ? DEFAULT_GROUND_DEPTH : opts.depth;
+    assertFiniteNumber('depth', depth);
+    if (depth <= 0) throw new Error('depth must be positive');
+    var top = railPolyline(path, 0, s0, s1, opts.sampleStep);
+    if (top.length < 2) {
+      throw new Error('groundQuads requires a window with at least two samples');
+    }
+    var quads = [];
+    for (var i = 0; i < top.length - 1; i++) {
+      quads.push([
+        { x: top[i].x, y: top[i].y },
+        { x: top[i + 1].x, y: top[i + 1].y },
+        { x: top[i + 1].x, y: top[i + 1].y - depth },
+        { x: top[i].x, y: top[i].y - depth },
+      ]);
+    }
+    return quads;
   }
 
   /**
@@ -296,6 +327,7 @@
     railPolylines: railPolylines,
     tiePoses: tiePoses,
     groundPolygon: groundPolygon,
+    groundQuads: groundQuads,
     bodyAngle: bodyAngle,
     canvasBodyAngle: canvasBodyAngle,
     smoothAngle: smoothAngle,

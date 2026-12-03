@@ -2816,12 +2816,9 @@ class TrainGame {
         if (!PRE || !this.path) return;
         const W = this.canvas.width, H = this.canvas.height;
         // Full [0, finishS]: a loop can re-enter the viewport far from both trains.
-        const win = { s0: 0, s1: this.path.finishS };
-        // Deep enough that the ribbon covers the viewport bottom without a soft-floor rect
-        // that would climb over the horizon when cameraY goes negative.
-        const poly = PRE.groundPolygon(this.path, win.s0, win.s1, {
-            depth: Math.max(PRE.DEFAULT_GROUND_DEPTH, H + 400),
-        });
+        // Quads (not one polygon) so back-tracking overlaps do not cancel under nonzero fill.
+        const depth = Math.max(PRE.DEFAULT_GROUND_DEPTH, H + 400);
+        const quads = PRE.groundQuads(this.path, 0, this.path.finishS, { depth: depth });
         const playerElev = this.train.elev;
         const surfaceY = HORIZON_Y - playerElev;
         const grad = ctx.createLinearGradient(0, surfaceY - 30, 0, surfaceY + 300);
@@ -2831,43 +2828,49 @@ class TrainGame {
         grad.addColorStop(0.7, mixHex('#8B7355', '#b9c6d6', snow));
         grad.addColorStop(1,   mixHex('#5e4a2a', '#8a97a8', snow));
         ctx.fillStyle = grad;
-        // Project to screen, then extend the ribbon to the viewport edges at the
-        // path endpoints so a clamped visibleWindow (race start/finish) still fills
-        // the left/right halves of the screen.
-        const half = poly.length / 2;
-        const top = [];
-        const bot = [];
-        for (let i = 0; i < half; i++) {
-            top.push({
-                x: this.pathWorldToScreenX(poly[i].x),
-                y: this.pathDrawY(poly[i].y),
-            });
+        for (const quad of quads) {
+            ctx.beginPath();
+            for (let i = 0; i < quad.length; i++) {
+                const sx = this.pathWorldToScreenX(quad[i].x);
+                const sy = this.pathDrawY(quad[i].y);
+                if (i === 0) ctx.moveTo(sx, sy);
+                else ctx.lineTo(sx, sy);
+            }
+            ctx.closePath();
+            ctx.fill();
         }
-        for (let i = half; i < poly.length; i++) {
-            bot.push({
-                x: this.pathWorldToScreenX(poly[i].x),
-                y: this.pathDrawY(poly[i].y),
-            });
+        // Endpoint pads so the ribbon still fills the screen when the path is short.
+        if (quads.length) {
+            const pad = 40;
+            const first = quads[0];
+            const last = quads[quads.length - 1];
+            const left = [
+                { x: this.pathWorldToScreenX(first[0].x), y: this.pathDrawY(first[0].y) },
+                { x: this.pathWorldToScreenX(first[3].x), y: this.pathDrawY(first[3].y) },
+            ];
+            const right = [
+                { x: this.pathWorldToScreenX(last[1].x), y: this.pathDrawY(last[1].y) },
+                { x: this.pathWorldToScreenX(last[2].x), y: this.pathDrawY(last[2].y) },
+            ];
+            if (left[0].x > -pad) {
+                ctx.beginPath();
+                ctx.moveTo(-pad, left[0].y);
+                ctx.lineTo(left[0].x, left[0].y);
+                ctx.lineTo(left[1].x, left[1].y);
+                ctx.lineTo(-pad, left[1].y);
+                ctx.closePath();
+                ctx.fill();
+            }
+            if (right[0].x < W + pad) {
+                ctx.beginPath();
+                ctx.moveTo(right[0].x, right[0].y);
+                ctx.lineTo(W + pad, right[0].y);
+                ctx.lineTo(W + pad, right[1].y);
+                ctx.lineTo(right[1].x, right[1].y);
+                ctx.closePath();
+                ctx.fill();
+            }
         }
-        const pad = 40;
-        if (top.length && top[0].x > -pad) {
-            top.unshift({ x: -pad, y: top[0].y });
-            bot.push({ x: -pad, y: bot[bot.length - 1].y });
-        }
-        if (top.length && top[top.length - 1].x < W + pad) {
-            top.push({ x: W + pad, y: top[top.length - 1].y });
-            bot.unshift({ x: W + pad, y: bot[0].y });
-        }
-        ctx.beginPath();
-        for (let i = 0; i < top.length; i++) {
-            if (i === 0) ctx.moveTo(top[i].x, top[i].y);
-            else ctx.lineTo(top[i].x, top[i].y);
-        }
-        for (let i = 0; i < bot.length; i++) {
-            ctx.lineTo(bot[i].x, bot[i].y);
-        }
-        ctx.closePath();
-        ctx.fill();
     }
 
     // Invariant (path-mode lane separation): world y already includes the path-normal lane
