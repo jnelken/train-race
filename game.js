@@ -1394,17 +1394,15 @@ class TrainGame {
                 p.x += Math.sign(dx) * Math.min(Math.abs(dx), step);
                 // Path crowds: keep feet on the lane deck while walking along a curved lead-out.
                 if (p.pathCrowd && this.path && typeof p.s === 'number') {
-                    // Match arc position to the walked world x without assuming +s ⇒ +x
-                    // (lead-outs may travel toward decreasing x).
+                    // Match arc position locally around the current s so a loop/back-track
+                    // with the same world x cannot snap to another branch of the station span.
                     const extent = PST.pathLength(this.path);
-                    const span = this.stations && this.stations[p.station]
-                        ? this.stations[p.station]
-                        : null;
-                    const lo = span ? span.s0 : Math.max(0, p.s - 120);
-                    const hi = span ? span.s1 : Math.min(extent, p.s + 120);
+                    const window = Math.max(step * 4, 48);
+                    const lo = Math.max(0, p.s - window);
+                    const hi = Math.min(extent, p.s + window);
                     let bestS = p.s;
                     let bestErr = Infinity;
-                    const samples = Math.max(8, Math.ceil((hi - lo) / 4));
+                    const samples = Math.max(6, Math.ceil((hi - lo) / 3));
                     for (let i = 0; i <= samples; i++) {
                         const probe = lo + ((hi - lo) * i) / samples;
                         const err = Math.abs(this.path.point(probe).x - p.x);
