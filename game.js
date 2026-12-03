@@ -1269,7 +1269,7 @@ class TrainGame {
                 for (let i = 0; i < count; i++) {
                     const t = count <= 1 ? 0.5 : (i + Math.random() * 0.85) / count;
                     const s = a + t * Math.max(0, b - a);
-                    const p = this.path.point(s);
+                    const p = this.pathLanePoint(s, lane);
                     // Same doorway-aligned deck as drawPathPlatform / drawPathTrain.
                     const deck = this.pathPlatformEdgeY(s, lane);
                     const personObj = person(st, lane, p.x, deck + 3 + Math.random() * (PLATFORM_SURFACE - 5));
@@ -1405,7 +1405,7 @@ class TrainGame {
                     const samples = Math.max(6, Math.ceil((hi - lo) / 3));
                     for (let i = 0; i <= samples; i++) {
                         const probe = lo + ((hi - lo) * i) / samples;
-                        const err = Math.abs(this.path.point(probe).x - p.x);
+                        const err = Math.abs(this.pathLanePoint(probe, p.lane).x - p.x);
                         if (err < bestErr) { bestErr = err; bestS = probe; }
                     }
                     p.s = bestS;
@@ -1509,10 +1509,17 @@ class TrainGame {
 
     // Deck screen y for a path-mode station lane: same pivot as drawPathTrain/Carts
     // (pathDrawY(laneY)) plus the doorway floor offset from TRAIN_RIG.
+    pathLaneOffset(lane) {
+        return lane === 'back' ? this.pathLanes.rival : this.pathLanes.player;
+    }
+
     pathPlatformEdgeY(s, lane) {
-        const laneOffset = lane === 'back' ? this.pathLanes.rival : this.pathLanes.player;
-        const laneY = this.path.offset(s, laneOffset).y;
+        const laneY = this.path.offset(s, this.pathLaneOffset(lane)).y;
         return this.pathDrawY(laneY) - TRAIN_HEIGHT + TRAIN_RIG.doorFloorY;
+    }
+
+    pathLanePoint(s, lane) {
+        return this.path.offset(s, this.pathLaneOffset(lane));
     }
 
     // Path-mode platform: sample along arc length; deck height matches the lane train doors.
@@ -1520,10 +1527,13 @@ class TrainGame {
         if (!samples || samples.length < 2) return;
         const back = lane === 'back';
         const face = back ? 22 : PLATFORM_FACE;
-        const pts = samples.map(p => ({
-            sx: this.pathWorldToScreenX(p.x),
-            edge: this.pathPlatformEdgeY(p.s, lane),
-        }));
+        const pts = samples.map(p => {
+            const lanePt = this.pathLanePoint(p.s, lane);
+            return {
+                sx: this.pathWorldToScreenX(lanePt.x),
+                edge: this.pathPlatformEdgeY(p.s, lane),
+            };
+        });
         const poly = (topOff, botOff, color) => {
             ctx.fillStyle = color;
             ctx.beginPath();
