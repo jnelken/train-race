@@ -2891,11 +2891,14 @@ class TrainGame {
     }
 
     // Path-mode carts: pivot on the lane's world y (same owner as drawPathTrack).
+    // Cull each cart independently — on loops/back-tracks a later cart can re-enter
+    // after an earlier one has scrolled off the left edge.
     drawPathCarts(ctx, train, laneOffset, stripeColor, windowColor, wheelFrame, marks) {
+        const W = this.canvas.width;
         for (let ci = 0; ci < train.carts.length; ci++) {
             const cart = train.carts[ci];
             const pivotX = this.pathWorldToScreenX(cart.centerX);
-            if (pivotX + TRAIN_WIDTH / 2 < 0) break;
+            if (pivotX + TRAIN_WIDTH / 2 < 0 || pivotX - TRAIN_WIDTH / 2 > W) continue;
             const laneY = this.path.offset(cart.s == null ? 0 : cart.s, laneOffset).y;
             ctx.save();
             ctx.translate(pivotX, this.pathDrawY(laneY));

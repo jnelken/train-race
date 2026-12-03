@@ -358,6 +358,20 @@ describe('TrainGame wiring (source contract — canvas-free)', () => {
       src,
       /pathWorldToScreenX\(worldX\)\s*\{\s*return\s+this\.worldToScreen\(worldX\)\s*\+\s*TRAIN_WIDTH\s*\/\s*2/
     );
+    // Each path draw entry point must call the shared converters (not bare worldToScreen).
+    for (const fn of ['drawPathGround', 'drawPathTrack', 'drawPathCarts', 'drawPathTrain']) {
+      const re = new RegExp('(?:^|\\n)\\s*' + fn + '\\([^)]*\\)\\s*\\{([\\s\\S]*?)\\n\\s{4}\\}');
+      const m = src.match(re);
+      assert.ok(m, `${fn} body must be locatable`);
+      assert.ok(m[1].includes('pathWorldToScreenX') || m[1].includes('pathDrawY'),
+        `${fn} must use pathWorldToScreenX and/or pathDrawY`);
+      if (fn !== 'drawPathGround') {
+        assert.ok(m[1].includes('pathWorldToScreenX'), `${fn} must call pathWorldToScreenX`);
+        assert.ok(m[1].includes('pathDrawY'), `${fn} must call pathDrawY`);
+      }
+    }
+    // Independent cart culling (no early break) so looped carts can re-enter view.
+    assert.match(src, /drawPathCarts[\s\S]*?if \(pivotX \+ TRAIN_WIDTH \/ 2 < 0 \|\| pivotX - TRAIN_WIDTH \/ 2 > W\) continue/);
     // Legacy elevated / flat branches remain for non-path levels.
     assert.ok(src.includes('drawMountainTrack'));
     assert.ok(src.includes('hasElevatedTrack()'));
