@@ -375,6 +375,11 @@ describe('TrainGame wiring (source contract — canvas-free)', () => {
     // Ground ribbon extends to viewport edges when the path window is clamped.
     assert.match(src, /drawPathGround[\s\S]*?top\.unshift\(\{\s*x:\s*-pad/);
     assert.match(src, /drawPathGround[\s\S]*?top\.push\(\{\s*x:\s*W\s*\+\s*pad/);
+    // Path-mode finish marker uses path.point(finishS), not finishLineWorldX.
+    assert.match(
+      src,
+      /drawFinishLine[\s\S]*?usesPath\(\)[\s\S]*?path\.point\(this\.path\.finishS\)/
+    );
     // Legacy elevated / flat branches remain for non-path levels.
     assert.ok(src.includes('drawMountainTrack'));
     assert.ok(src.includes('hasElevatedTrack()'));

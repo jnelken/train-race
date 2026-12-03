@@ -3266,7 +3266,15 @@ class TrainGame {
     }
 
     drawFinishLine(ctx) {
-        const screenX = this.worldToScreen(this.finishLineWorldX);
+        // Path races finish at path.finishS (arc length); the checkered marker must
+        // follow that world point. Station platform placement by arc length is a later slice.
+        let screenX;
+        if (this.usesPath() && this.path) {
+            const fin = this.path.point(this.path.finishS);
+            screenX = this.pathWorldToScreenX(fin.x) - 12; // center the 3-col band on the point
+        } else {
+            screenX = this.worldToScreen(this.finishLineWorldX);
+        }
         if (screenX < -24 || screenX > this.canvas.width + 24) return;
         const ts = 8;
         for (let y = 0; y < this.canvas.height; y += ts) {
