@@ -85,17 +85,78 @@
     var end = path.point(finishS);
     assertFiniteNumber('end.x', end.x);
     assertFiniteNumber('end.y', end.y);
-    var t = path.tangent(finishS);
-    assertFiniteNumber('tangent.x', t.x);
-    assertFiniteNumber('tangent.y', t.y);
+    var t0 = path.tangent(finishS);
+    assertFiniteNumber('tangent.x', t0.x);
+    assertFiniteNumber('tangent.y', t0.y);
+    var t0len = Math.hypot(t0.x, t0.y) || 1;
+    var ix = t0.x / t0len;
+    var iy = t0.y / t0len;
 
-    // Force a flat spur so stations stay upright regardless of the approach angle.
-    var ux = Math.abs(t.x) < 0.15 ? 1 : (t.x >= 0 ? 1 : -1);
+    // Flat braking spur direction; preserve travel sense from the approach.
+    var ux = Math.abs(ix) < 0.15 ? 1 : (ix >= 0 ? 1 : -1);
     var uy = 0;
     var length = finishS + leadOutDist;
 
-    function leadPoint(d) {
-      return { x: end.x + ux * d, y: end.y + uy * d };
+    // Ease approach tangent → flat over a short join so rails don't kink at finishS.
+    var join = Math.min(180, leadOutDist * 0.35);
+    if (join < 1) join = Math.min(leadOutDist, 1);
+
+    function blendTangent(d) {
+      if (d >= join) return { x: ux, y: uy };
+      var u = join < EPS ? 1 : d / join;
+      var w = u * u * (3 - 2 * u);
+      var dx = ix + (ux - ix) * w;
+      var dy = iy + (uy - iy) * w;
+      var len = Math.hypot(dx, dy) || 1;
+      return { x: dx / len, y: dy / len };
+    }
+
+    // Integrate the blended heading into a polyline so point/tangent stay consistent.
+    var steps = Math.max(12, Math.ceil(leadOutDist / 8));
+    var leadPts = [{ x: end.x, y: end.y, s: 0 }];
+    var x = end.x;
+    var y = end.y;
+    for (var i = 1; i <= steps; i++) {
+      var dPrev = ((i - 1) / steps) * leadOutDist;
+      var dNext = (i / steps) * leadOutDist;
+      var mid = (dPrev + dNext) * 0.5;
+      var tan = blendTangent(mid);
+      var ds = dNext - dPrev;
+      x += tan.x * ds;
+      y += tan.y * ds;
+      leadPts.push({ x: x, y: y, s: dNext });
+    }
+
+    function leadLocate(d) {
+      d = clamp(d, 0, leadOutDist);
+      if (d <= 0) return { x: leadPts[0].x, y: leadPts[0].y, tx: ix, ty: iy };
+      if (d >= leadOutDist) {
+        var last = leadPts[leadPts.length - 1];
+        var prev = leadPts[leadPts.length - 2] || last;
+        var lx = last.x - prev.x;
+        var ly = last.y - prev.y;
+        var llen = Math.hypot(lx, ly) || 1;
+        return { x: last.x, y: last.y, tx: lx / llen, ty: ly / llen };
+      }
+      for (var j = 0; j < leadPts.length - 1; j++) {
+        var a = leadPts[j];
+        var b = leadPts[j + 1];
+        if (d <= b.s + EPS) {
+          var span = b.s - a.s;
+          var u = span < EPS ? 0 : (d - a.s) / span;
+          var tx = b.x - a.x;
+          var ty = b.y - a.y;
+          var tlen = Math.hypot(tx, ty) || 1;
+          return {
+            x: a.x + (b.x - a.x) * u,
+            y: a.y + (b.y - a.y) * u,
+            tx: tx / tlen,
+            ty: ty / tlen,
+          };
+        }
+      }
+      var tip = leadPts[leadPts.length - 1];
+      return { x: tip.x, y: tip.y, tx: ux, ty: uy };
     }
 
     function clampLeadS(s) {
@@ -109,12 +170,14 @@
       point: function (s) {
         s = clampLeadS(s);
         if (s <= finishS) return path.point(s);
-        return leadPoint(s - finishS);
+        var loc = leadLocate(s - finishS);
+        return { x: loc.x, y: loc.y };
       },
       tangent: function (s) {
         s = clampLeadS(s);
         if (s <= finishS) return path.tangent(s);
-        return { x: ux, y: uy };
+        var loc = leadLocate(s - finishS);
+        return { x: loc.tx, y: loc.ty };
       },
       normal: function (s) {
         var tan = this.tangent(s);

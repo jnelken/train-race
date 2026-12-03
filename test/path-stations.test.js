@@ -72,8 +72,22 @@ describe('withLeadOut', () => {
     const end = extended.point(finishS + lead);
     assert.ok(Number.isFinite(mid.x) && Number.isFinite(mid.y));
     assert.ok(Number.isFinite(end.x) && Number.isFinite(end.y));
-    approxEqual(extended.incline(finishS + 10), 0);
-    approxEqual(extended.tangent(finishS + 10).y, 0);
+    // After the join, the spur is flat for upright station braking.
+    approxEqual(extended.incline(finishS + lead - 20), 0, 1e-3);
+    approxEqual(extended.tangent(finishS + lead - 20).y, 0, 1e-3);
+  });
+
+  it('joins the lead-out without a sharp tangent kink at finishS', () => {
+    const base = createPolylinePath([
+      { x: 0, y: 0 },
+      { x: 100, y: 0 },
+      { x: 160, y: 80 }, // steep approach into finish
+    ]);
+    const extended = PST.withLeadOut(base, 300);
+    const before = extended.tangent(extended.finishS - 1e-6);
+    const after = extended.tangent(extended.finishS + 1e-6);
+    const dot = before.x * after.x + before.y * after.y;
+    assert.ok(dot > 0.98, `tangent continuity at finishS: dot=${dot}`);
   });
 
   it('is a no-op when leadOutDist is 0', () => {
