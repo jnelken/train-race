@@ -1448,17 +1448,31 @@ class TrainGame {
         const doors = [];
         // Path bodies store the consist center (same as drawPathTrain pivot); legacy worldX is the left edge.
         const pathMode = this.usesPath();
+        const sLo = st.s0 != null ? Math.min(st.s0, st.s1) : null;
+        const sHi = st.s1 != null ? Math.max(st.s0, st.s1) : null;
         for (let i = 0; i <= 8; i++) {
             let left = null;
+            let carS = null;
             if (i === 0) {
                 left = pathMode ? body.worldX - TRAIN_WIDTH / 2 : body.worldX;
+                carS = body.s;
             } else if (body.carts[i - 1]) {
                 left = body.carts[i - 1].centerX - TRAIN_WIDTH / 2;
+                carS = body.carts[i - 1].s;
             }
             if (left === null) continue;
+            // Path mode: keep doors whose car arc length is inside the station span
+            // (x0/x1 endpoints miss looping / back-tracking platforms).
+            if (pathMode && sLo != null && typeof carS === 'number') {
+                if (carS < sLo - 40 || carS > sHi + 40) continue;
+            }
             for (const dx of TRAIN_RIG.doorX) {
                 const x = left + dx;
-                if (x > st.x0 + 30 && x < st.x1 - 30) doors.push(x);
+                if (pathMode && sLo != null) {
+                    doors.push(x);
+                } else if (x > st.x0 + 30 && x < st.x1 - 30) {
+                    doors.push(x);
+                }
             }
         }
         doors.sort((a, b) => Math.abs(a - p.x) - Math.abs(b - p.x));
