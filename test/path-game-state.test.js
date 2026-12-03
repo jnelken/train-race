@@ -296,16 +296,17 @@ describe('PathRaceState helpers reject bad inputs', () => {
 });
 
 describe('index.html loads path modules before game.js', () => {
-  it('includes track-path, track-motion, path-race-state, path-minimap, and path-render in order', () => {
+  it('includes track-path, track-motion, path-stations, path-race-state, path-minimap, and path-render in order', () => {
     const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
     const iPath = html.indexOf('src="track-path.js"');
     const iMotion = html.indexOf('src="track-motion.js"');
+    const iStations = html.indexOf('src="path-stations.js"');
     const iState = html.indexOf('src="path-race-state.js"');
     const iMinimap = html.indexOf('src="path-minimap.js"');
     const iRender = html.indexOf('src="path-render.js"');
     const iRegistry = html.indexOf('src="themes/registry.js"');
     const iGame = html.indexOf('src="game.js"');
-    assert.ok(iPath >= 0 && iMotion > iPath && iState > iMotion);
+    assert.ok(iPath >= 0 && iMotion > iPath && iStations > iMotion && iState > iStations);
     assert.ok(iMinimap > iState && iRender > iMinimap && iRegistry > iRender && iGame > iRegistry);
   });
 });
@@ -350,9 +351,12 @@ describe('TrainGame wiring (source contract — canvas-free)', () => {
     assert.ok(src.includes('PRE.railPolylines'));
     assert.ok(src.includes('PRE.tiePoses'));
     assert.ok(src.includes('PRE.groundQuads'));
-    // Rails/ground sample the full path (loops can re-enter far from both trains).
-    assert.match(src, /drawPathTrack[\s\S]*?s0:\s*0,\s*s1:\s*this\.path\.finishS/);
-    assert.match(src, /drawPathGround[\s\S]*?PRE\.groundQuads\(this\.path,\s*0,\s*this\.path\.finishS/);
+    // Rails/ground sample the full path extent (finishS lead-out included when present).
+    assert.match(src, /drawPathTrack[\s\S]*?s0:\s*0,\s*s1:\s*pathEnd/);
+    assert.match(src, /drawPathGround[\s\S]*?PRE\.groundQuads\(this\.path,\s*0,\s*pathEnd/);
+    assert.ok(src.includes('PRE.pathExtent'));
+    assert.ok(src.includes('PST.withLeadOut'));
+    assert.ok(src.includes('PST.buildStations'));
     // Lane separation owner is path-normal world y + shared PATH_DRAW_BASE (not TRACK_* ± elev).
     assert.match(src, /PATH_DRAW_BASE\s*=\s*\(TRACK_FRONT\s*\+\s*TRACK_BACK\)\s*\/\s*2/);
     assert.match(src, /pathDrawY\(worldY\)\s*\{\s*return\s+PATH_DRAW_BASE\s*-\s*worldY/);

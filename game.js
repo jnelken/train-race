@@ -100,9 +100,10 @@ const PATH_LANE_HALF = (TRACK_FRONT - TRACK_BACK) / 2;
 // Single screen-space owner for path-mode lane separation: world y already includes the
 // path-normal lane offset, so both lanes share one draw base (never TRACK_FRONT/BACK ± elev).
 const PATH_DRAW_BASE = (TRACK_FRONT + TRACK_BACK) / 2;
-// Browser globals from track-motion.js / path-race-state.js / path-minimap.js / path-render.js
+// Browser globals from track-motion.js / path-stations.js / path-race-state.js / path-minimap.js / path-render.js
 // (absent in Node unit tests of those modules).
 const TM = (typeof TrackMotion !== 'undefined') ? TrackMotion : null;
+const PST = (typeof PathStations !== 'undefined') ? PathStations : null;
 const PRS = (typeof PathRaceState !== 'undefined') ? PathRaceState : null;
 const PMAP = (typeof PathMinimap !== 'undefined') ? PathMinimap : null;
 const PRE = (typeof PathRender !== 'undefined') ? PathRender : null;
@@ -733,6 +734,11 @@ class TrainGame {
             // Opt-in 2D path (DEV-353). Prefer path over elevation(x) when both are present.
             if (PRS && PRS.isPathDef(this.def)) {
                 this.path = PRS.buildPath(this.def, this.finishLineWorldX);
+                // Race finish stays at path.finishS; lead-out gives a braking runway past the line.
+                if (this.path && PST) {
+                    const lead = FINISH_STOP_DIST * this.speedScale() + STATION_AHEAD;
+                    this.path = PST.withLeadOut(this.path, lead);
+                }
             } else {
                 this.terrain = this.def.terrain ? this.def.terrain(this.finishLineWorldX) : null;
             }
@@ -851,11 +857,16 @@ class TrainGame {
     /** Shortest-arc smooth canvas pitch after PathRaceState writes raw atan2 into body.angle. */
     smoothPathBodyAngles(body) {
         if (!PRE || !this.path || !body) return;
-        const target = PRE.canvasBodyAngle(this.path, body.s == null ? 0 : body.s);
+        const angleTarget = (s) => {
+            // Stations stay flat and upright even when the approach is banked.
+            if (PST && this.stations && PST.stationContaining(s, this.stations)) return 0;
+            return PRE.canvasBodyAngle(this.path, s);
+        };
+        const target = angleTarget(body.s == null ? 0 : body.s);
         body.angle = PRE.smoothAngle(body.angle, target, TRAIN_ANGLE_LERP);
         if (!Array.isArray(body.carts)) return;
         for (const cart of body.carts) {
-            const cartTarget = PRE.canvasBodyAngle(this.path, cart.s == null ? 0 : cart.s);
+            const cartTarget = angleTarget(cart.s == null ? 0 : cart.s);
             cart.angle = PRE.smoothAngle(cart.angle, cartTarget, TRAIN_ANGLE_LERP);
         }
     }
@@ -1199,6 +1210,13 @@ class TrainGame {
     }
 
     buildStations() {
+        if (this.usesPath() && PST && this.path) {
+            return PST.buildStations(this.path, {
+                finishStopDist: FINISH_STOP_DIST * this.speedScale(),
+                stationBehind: STATION_BEHIND,
+                stationAhead: STATION_AHEAD,
+            });
+        }
         const make = (name, stopX, label, signX) => ({ name, stopX, label, signX, x0: stopX - STATION_BEHIND, x1: stopX + STATION_AHEAD });
         return {
             start:  make('start', 0, 'START', 30),
@@ -1268,10 +1286,17 @@ class TrainGame {
             elevTarget = cam.y;
         }
         if (this.gameState.result) {
-            const focus = this.stations.finish.stopX - 380;
-            target = Math.min(focus, this.train.worldX + 200);
             // Pull back far enough that the whole consist fits (locomotive + carts + a margin).
             zoomTarget = Math.min(STATION_ZOOM, this.canvas.width / ((CART_COUNT + 1) * TRAIN_WIDTH + 140));
+            if (this.usesPath() && PRE && this.path && this.stations.finish.stopS != null) {
+                const focusS = this.stations.finish.stopS;
+                const cam = PRE.cameraTarget(this.path, focusS, this.pathLanes.player);
+                target = cam.x;
+                elevTarget = cam.y;
+            } else {
+                const focus = this.stations.finish.stopX - 380;
+                target = Math.min(focus, this.train.worldX + 200);
+            }
         }
         // A faster world needs a stiffer camera, or the train drifts off-center by the same factor.
         // Past ~7 px/frame of hill-boosted speed (a long descent) the camera stiffens in proportion, so
@@ -1390,11 +1415,106 @@ class TrainGame {
     drawStations(ctx, pass) {
         if (!this.stations) return;
         const W = this.canvas.width;
+        const pathMode = this.usesPath() && PST && this.path;
         for (const st of [this.stations.start, this.stations.finish]) {
+            if (pathMode && st.s0 != null && st.s1 != null) {
+                const samples = PST.platformSamples(this.path, st.s0, st.s1);
+                let onScreen = false;
+                for (const p of samples) {
+                    const sx = this.pathWorldToScreenX(p.x);
+                    if (sx >= -120 && sx <= W + 120) { onScreen = true; break; }
+                }
+                if (!onScreen) continue;
+                if (pass === 'over') this.drawPathCanopy(ctx, st, W, samples);
+                else this.drawPathPlatform(ctx, st, W, pass, samples);
+                continue;
+            }
             const sa = this.worldToScreen(st.x0), sb = this.worldToScreen(st.x1);
             if (sb < -80 || sa > W + 80) continue;
             if (pass === 'over') this.drawCanopy(ctx, st, W);
             else this.drawPlatform(ctx, st, W, pass);
+        }
+    }
+
+    // Path-mode platform: sample along arc length so loops/back-tracks stay coherent.
+    drawPathPlatform(ctx, st, W, lane, samples) {
+        if (!samples || samples.length < 2) return;
+        const back = lane === 'back';
+        const edge = this.platformEdgeY(lane);
+        const deckBot = edge + PLATFORM_SURFACE;
+        const faceBot = deckBot + (back ? 22 : PLATFORM_FACE);
+        const pts = samples.map(p => [this.pathWorldToScreenX(p.x), p.y]);
+        const poly = (top, bottom, color) => {
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            pts.forEach(([sx, e], i) => (i ? ctx.lineTo(sx, top - e) : ctx.moveTo(sx, top - e)));
+            for (let i = pts.length - 1; i >= 0; i--) ctx.lineTo(pts[i][0], bottom - pts[i][1]);
+            ctx.closePath();
+            ctx.fill();
+        };
+        poly(deckBot, faceBot, back ? '#59616a' : '#6c747d');
+        poly(edge, deckBot, back ? '#98a0a8' : '#aab2ba');
+        poly(deckBot - 2.5, deckBot, '#f1c40f');
+        poly(faceBot - 6, faceBot, 'rgba(0,0,0,0.22)');
+        if (!back) poly(deckBot + 3, deckBot + 8, 'rgba(30,38,48,0.4)');
+    }
+
+    drawPathCanopy(ctx, st, W, samples) {
+        if (!samples || samples.length < 2) return;
+        const stop = this.path.point(st.stopS);
+        const roofY = 138 - stop.y;
+        const deckFront = this.platformEdgeY('front') + PLATFORM_SURFACE;
+        const xs = samples.map(p => this.pathWorldToScreenX(p.x));
+        const a = Math.max(Math.min(...xs), -40);
+        const b = Math.min(Math.max(...xs), W + 40);
+        if (b <= a) return;
+        const t = Date.now() / 1000;
+        for (let i = 0; i < samples.length; i += Math.max(1, Math.floor(samples.length / 6))) {
+            const sx = xs[i];
+            if (sx < -20 || sx > W + 20) continue;
+            const e = samples[i].y;
+            ctx.fillStyle = '#56626e';
+            ctx.fillRect(sx - 3, roofY + 8, 6, deckFront - e - roofY - 8);
+            ctx.fillStyle = '#7b8896';
+            ctx.fillRect(sx - 3, roofY + 8, 2, deckFront - e - roofY - 8);
+            ctx.fillStyle = '#3d4650';
+            ctx.fillRect(sx - 6, deckFront - e - 3, 12, 4);
+        }
+        ctx.fillStyle = '#38424d';
+        ctx.fillRect(a, roofY, b - a, 9);
+        ctx.fillStyle = '#6a7885';
+        ctx.fillRect(a, roofY - 3, b - a, 3);
+        ctx.fillStyle = '#2a323b';
+        ctx.fillRect(a, roofY + 9, b - a, 2);
+        const sx = this.pathWorldToScreenX(this.path.point(st.signS).x);
+        if (sx > -140 && sx < W + 140) {
+            ctx.strokeStyle = '#2a323b';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(sx - 46, roofY + 9); ctx.lineTo(sx - 46, roofY + 22);
+            ctx.moveTo(sx + 46, roofY + 9); ctx.lineTo(sx + 46, roofY + 22);
+            ctx.stroke();
+            ctx.fillStyle = '#e8eef3';
+            ctx.fillRect(sx - 62, roofY + 20, 124, 32);
+            ctx.fillStyle = st.name === 'finish' ? '#1b5e8a' : '#1e6b3a';
+            ctx.fillRect(sx - 59, roofY + 23, 118, 26);
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 19px monospace';
+            ctx.textAlign = 'center';
+            ctx.fillText(st.label, sx, roofY + 43);
+            ctx.textAlign = 'left';
+            const cx = sx + 96, cy = roofY + 36;
+            ctx.strokeStyle = '#2a323b';
+            ctx.beginPath(); ctx.moveTo(cx, roofY + 9); ctx.lineTo(cx, cy - 13); ctx.stroke();
+            ctx.fillStyle = '#f4f1e6';
+            ctx.beginPath(); ctx.arc(cx, cy, 13, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = '#2a323b'; ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.arc(cx, cy, 13, 0, Math.PI * 2); ctx.stroke();
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.sin(t * 0.05) * 7, cy - Math.cos(t * 0.05) * 7);
+            ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.sin(t * 0.6) * 10, cy - Math.cos(t * 0.6) * 10);
+            ctx.stroke();
         }
     }
 
@@ -1868,7 +1988,9 @@ class TrainGame {
             body.vx *= body.slopeMult ?? 1;
             body.slopeMult = 1;
             const v0 = Math.max(body.vx, 1.5);
-            const dist = Math.max(this.stations.finish.stopX - body.worldX, 200);
+            const dist = pathMode && PST && this.stations.finish.stopS != null
+                ? PST.brakeRunDistance(body.s == null ? 0 : body.s, this.stations.finish.stopS, 200)
+                : Math.max(this.stations.finish.stopX - body.worldX, 200);
             // Constant deceleration that halts at the mark; ground speed is vx * speedScale.
             body.brake = { a: this.speedScale() * (v0 * v0) / (2 * dist) };
             if (this.gameState.result) continue;
@@ -2818,7 +2940,8 @@ class TrainGame {
         // Full [0, finishS]: a loop can re-enter the viewport far from both trains.
         // Quads (not one polygon) so back-tracking overlaps do not cancel under nonzero fill.
         const depth = Math.max(PRE.DEFAULT_GROUND_DEPTH, H + 400);
-        const quads = PRE.groundQuads(this.path, 0, this.path.finishS, { depth: depth });
+        const pathEnd = (PRE.pathExtent ? PRE.pathExtent(this.path) : this.path.finishS);
+        const quads = PRE.groundQuads(this.path, 0, pathEnd, { depth: depth });
         const playerElev = this.train.elev;
         const surfaceY = HORIZON_Y - playerElev;
         const grad = ctx.createLinearGradient(0, surfaceY - 30, 0, surfaceY + 300);
@@ -2893,7 +3016,8 @@ class TrainGame {
         const colors = this.trackColors(!!(this.def && this.def.lightHud) || candy);
         // Full path so a loop/back-track section still has rails when it re-enters view
         // far from both trains' arc-length windows.
-        const win = { s0: 0, s1: this.path.finishS };
+        const pathEnd = (PRE.pathExtent ? PRE.pathExtent(this.path) : this.path.finishS);
+        const win = { s0: 0, s1: pathEnd };
         const ties = PRE.tiePoses(this.path, laneOffset, win.s0, win.s1);
         ctx.fillStyle = colors.tie;
         for (const tie of ties) {
@@ -3273,7 +3397,7 @@ class TrainGame {
 
     drawFinishLine(ctx) {
         // Path races finish at path.finishS (arc length); the checkered marker must
-        // follow that world point. Station platform placement by arc length is a later slice.
+        // follow that world point. Stations / braking runway use PathStations lead-out.
         let screenX;
         if (this.usesPath() && this.path) {
             const fin = this.path.point(this.path.finishS);
