@@ -2832,8 +2832,8 @@ class TrainGame {
         ctx.fillStyle = grad;
         ctx.beginPath();
         for (let i = 0; i < poly.length; i++) {
-            const sx = this.worldToScreen(poly[i].x);
-            const sy = PATH_DRAW_BASE - poly[i].y;
+            const sx = this.pathWorldToScreenX(poly[i].x);
+            const sy = this.pathDrawY(poly[i].y);
             if (i === 0) ctx.moveTo(sx, sy);
             else ctx.lineTo(sx, sy);
         }
@@ -2847,6 +2847,13 @@ class TrainGame {
         return PATH_DRAW_BASE - worldY;
     }
 
+    // Shared path-mode world→screen x for pivots AND rails/ties/ground.
+    // worldToScreen alone subtracts TRAIN_WIDTH/2 for sprite top-left; path geometry pivots
+    // on the body center, so add that half-width back once here.
+    pathWorldToScreenX(worldX) {
+        return this.worldToScreen(worldX) + TRAIN_WIDTH / 2;
+    }
+
     // Path-mode rails + ties for one lane. laneOffset owns front/back separation.
     drawPathTrack(ctx, laneOffset) {
         if (!PRE || !this.path) return;
@@ -2856,7 +2863,7 @@ class TrainGame {
         const ties = PRE.tiePoses(this.path, laneOffset, win.s0, win.s1);
         ctx.fillStyle = colors.tie;
         for (const tie of ties) {
-            const sx = this.worldToScreen(tie.x);
+            const sx = this.pathWorldToScreenX(tie.x);
             const sy = this.pathDrawY(tie.y);
             // canvasBodyAngle == -atan2; ties use the same canvas pitch as the consist.
             const canvasAng = -tie.angle;
@@ -2874,7 +2881,7 @@ class TrainGame {
             if (line.length < 2) continue;
             ctx.beginPath();
             for (let i = 0; i < line.length; i++) {
-                const sx = this.worldToScreen(line[i].x);
+                const sx = this.pathWorldToScreenX(line[i].x);
                 const sy = this.pathDrawY(line[i].y);
                 if (i === 0) ctx.moveTo(sx, sy);
                 else ctx.lineTo(sx, sy);
@@ -2887,11 +2894,11 @@ class TrainGame {
     drawPathCarts(ctx, train, laneOffset, stripeColor, windowColor, wheelFrame, marks) {
         for (let ci = 0; ci < train.carts.length; ci++) {
             const cart = train.carts[ci];
-            const cartSX = this.worldToScreen(cart.centerX - TRAIN_WIDTH / 2);
-            if (cartSX + TRAIN_WIDTH < 0) break;
+            const pivotX = this.pathWorldToScreenX(cart.centerX);
+            if (pivotX + TRAIN_WIDTH / 2 < 0) break;
             const laneY = this.path.offset(cart.s == null ? 0 : cart.s, laneOffset).y;
             ctx.save();
-            ctx.translate(cartSX + TRAIN_WIDTH / 2, this.pathDrawY(laneY));
+            ctx.translate(pivotX, this.pathDrawY(laneY));
             ctx.rotate(cart.angle);
             ctx.translate(-TRAIN_WIDTH / 2, -TRAIN_HEIGHT);
             this.drawSingleCart(ctx, 0, 0, stripeColor, windowColor, wheelFrame, false);
@@ -2900,7 +2907,7 @@ class TrainGame {
         }
     }
 
-    // Path-mode consist: same pivot as the lane rails (path-normal world y → PATH_DRAW_BASE).
+    // Path-mode consist: same pivot as the lane rails (pathWorldToScreenX + pathDrawY).
     drawPathTrain(ctx, who) {
         const opp = who === 'opponent';
         const body = opp ? this.opponent : this.train;
@@ -2910,14 +2917,13 @@ class TrainGame {
         const win = opp ? '#2980b9' : '#3498db';
         const wheelFrame = opp ? body.wheelFrame : this.wheelFrame;
         const flame = opp ? body.boosting : this.activeBoostCount() > 0;
-        const sx = this.worldToScreen(body.worldX);
         const marks = this.marks[opp ? 'opponent' : 'player'];
         this._doors = body.doorOpen;
         this._doorTint = opp ? 'opponent' : null;
         this.drawPathCarts(ctx, body, laneOffset, stripe, win, wheelFrame, marks);
         const laneY = this.path.offset(body.s == null ? 0 : body.s, laneOffset).y;
         ctx.save();
-        ctx.translate(sx + TRAIN_WIDTH / 2, this.pathDrawY(laneY));
+        ctx.translate(this.pathWorldToScreenX(body.worldX), this.pathDrawY(laneY));
         ctx.rotate(body.angle);
         ctx.translate(-TRAIN_WIDTH / 2, -TRAIN_HEIGHT);
         if (flame) this.drawFlame(ctx, 0, 44);

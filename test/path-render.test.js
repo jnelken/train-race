@@ -178,10 +178,13 @@ describe('PathRender — pathGrade', () => {
 });
 
 describe('PathRender — lane draw alignment under shared base', () => {
-  it('train lane y matches rail/tie y for both lanes on flat and vertical sections', () => {
-    // Screen mapping owner: screenY = base - worldY (same formula game.pathDrawY uses).
+  it('train pivot matches rail/tie screen x and y on flat and vertical sections', () => {
+    // Mirrors game.pathDrawY / pathWorldToScreenX (cameraX=0, W=800, TRAIN_WIDTH=160).
     const base = 265; // (TRACK_FRONT + TRACK_BACK) / 2 with FRONT=278 BACK=252
+    const W = 800;
+    const TRAIN_W = 160;
     const screenY = (worldY) => base - worldY;
+    const screenX = (worldX) => worldX + W / 2; // == worldToScreen(worldX) + TRAIN_W/2 at cameraX=0
 
     const flat = createPolylinePath([{ x: 0, y: 10 }, { x: 200, y: 10 }]);
     const vertical = createPolylinePath([{ x: 50, y: 0 }, { x: 50, y: 100 }]);
@@ -192,23 +195,29 @@ describe('PathRender — lane draw alignment under shared base', () => {
         const s = path.finishS * 0.5;
         const ties = PRE.tiePoses(path, lane, 0, path.finishS, 24);
         assert.ok(ties.length >= 1);
-        // Pick the tie closest to s and compare lane geometry at that tie's s.
         let tie = ties[0];
         for (const t of ties) {
           if (Math.abs(t.s - s) < Math.abs(tie.s - s)) tie = t;
         }
         const rail = PRE.railPolyline(path, lane, tie.s, tie.s, 8)[0];
-        const trainY = path.offset(tie.s, lane).y;
-        approxEqual(tie.y, trainY, 1e-9);
-        approxEqual(rail.y, trainY, 1e-9);
-        approxEqual(screenY(tie.y), screenY(trainY), 1e-9);
+        const train = path.offset(tie.s, lane);
+        approxEqual(tie.x, train.x, 1e-9);
+        approxEqual(tie.y, train.y, 1e-9);
+        approxEqual(rail.x, train.x, 1e-9);
+        approxEqual(rail.y, train.y, 1e-9);
+        approxEqual(screenX(tie.x), screenX(train.x), 1e-9);
+        approxEqual(screenY(tie.y), screenY(train.y), 1e-9);
+        // A bare worldToScreen (minus TRAIN_W/2) would miss the pivot by 80px.
+        const bareWorldToScreen = (worldX) => worldX + W / 2 - TRAIN_W / 2;
+        assert.ok(
+          Math.abs(bareWorldToScreen(train.x) - screenX(rail.x)) > 1,
+          'test must distinguish pivot-aligned x from bare worldToScreen'
+        );
       }
-      // Opposite lanes stay separated by the normal offset (y on flat, x on vertical).
       const s = path.finishS * 0.5;
       const a = path.offset(s, 13);
       const b = path.offset(s, -13);
-      const sep = Math.hypot(a.x - b.x, a.y - b.y);
-      approxEqual(sep, 26, 1e-6);
+      approxEqual(Math.hypot(a.x - b.x, a.y - b.y), 26, 1e-6);
       if (path === flat) {
         assert.ok(Math.abs(screenY(a.y) - screenY(b.y)) > 1, 'flat lanes collapsed in screen y');
       } else {

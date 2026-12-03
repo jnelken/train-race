@@ -345,6 +345,7 @@ describe('TrainGame wiring (source contract — canvas-free)', () => {
     assert.ok(src.includes('drawPathGround'));
     assert.ok(src.includes('drawPathTrain'));
     assert.ok(src.includes('pathDrawY'));
+    assert.ok(src.includes('pathWorldToScreenX'));
     assert.ok(src.includes('PATH_DRAW_BASE'));
     assert.ok(src.includes('PRE.railPolylines'));
     assert.ok(src.includes('PRE.tiePoses'));
@@ -352,6 +353,11 @@ describe('TrainGame wiring (source contract — canvas-free)', () => {
     // Lane separation owner is path-normal world y + shared PATH_DRAW_BASE (not TRACK_* ± elev).
     assert.match(src, /PATH_DRAW_BASE\s*=\s*\(TRACK_FRONT\s*\+\s*TRACK_BACK\)\s*\/\s*2/);
     assert.match(src, /pathDrawY\(worldY\)\s*\{\s*return\s+PATH_DRAW_BASE\s*-\s*worldY/);
+    // Rails/ties/trains share pathWorldToScreenX (worldToScreen + TRAIN_WIDTH/2).
+    assert.match(
+      src,
+      /pathWorldToScreenX\(worldX\)\s*\{\s*return\s+this\.worldToScreen\(worldX\)\s*\+\s*TRAIN_WIDTH\s*\/\s*2/
+    );
     // Legacy elevated / flat branches remain for non-path levels.
     assert.ok(src.includes('drawMountainTrack'));
     assert.ok(src.includes('hasElevatedTrack()'));
