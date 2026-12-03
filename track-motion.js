@@ -42,6 +42,17 @@
     }
   }
 
+  /**
+   * Sampleable geometry end. Race finish is path.finishS and may be earlier when a
+   * lead-out extends path.length past the checkered line.
+   */
+  function pathLength(path) {
+    if (typeof path.length === 'number' && Number.isFinite(path.length)) {
+      return path.length;
+    }
+    return path.finishS;
+  }
+
   function clamp(value, min, max) {
     if (value < min) return min;
     if (value > max) return max;
@@ -49,7 +60,9 @@
   }
 
   /**
-   * Advance arc-length position by speed * dt, clamped to [0, path.finishS].
+   * Advance arc-length position by speed * dt, clamped to [0, path.length].
+   * `finished` means the race line (finishS) was reached or passed — motion may
+   * continue into a lead-out toward the finish station.
    * @returns {{ s: number, finished: boolean }}
    */
   function advanceS(s, speed, dt, path) {
@@ -58,9 +71,11 @@
     assertFiniteNumber('dt', dt);
     assertPath(path);
     var finish = path.finishS;
+    var end = pathLength(path);
+    if (end < finish) end = finish;
     var next = s + speed * dt;
     if (next < 0) next = 0;
-    if (next > finish) next = finish;
+    if (next > end) next = end;
     return { s: next, finished: next >= finish };
   }
 
@@ -101,7 +116,7 @@
 
   /**
    * Cart (or other trailing body) arc-length position a fixed arc distance behind s.
-   * Path analogue of game.js trailAlongTrack; clamped at 0.
+   * Path analogue of game.js trailAlongTrack; clamped to [0, path.length].
    */
   function trailS(s, dist, path) {
     assertFiniteNumber('s', s);
@@ -110,9 +125,11 @@
     if (dist < 0) {
       throw new Error('dist must be >= 0');
     }
+    var end = pathLength(path);
+    if (end < path.finishS) end = path.finishS;
     var behind = s - dist;
     if (behind < 0) return 0;
-    if (behind > path.finishS) return path.finishS;
+    if (behind > end) return end;
     return behind;
   }
 

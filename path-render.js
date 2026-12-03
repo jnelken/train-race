@@ -42,9 +42,19 @@
     }
   }
 
-  function clampS(s, finishS) {
+  /**
+   * Sampleable geometry end. Race finish is path.finishS; lead-out may extend length.
+   */
+  function pathExtent(path) {
+    if (typeof path.length === 'number' && Number.isFinite(path.length) && path.length >= path.finishS) {
+      return path.length;
+    }
+    return path.finishS;
+  }
+
+  function clampS(s, extent) {
     if (s < 0) return 0;
-    if (s > finishS) return finishS;
+    if (s > extent) return extent;
     return s;
   }
 
@@ -58,16 +68,16 @@
     var half = halfLength == null ? DEFAULT_WINDOW_HALF : halfLength;
     assertFiniteNumber('halfLength', half);
     if (half < 0) throw new Error('halfLength must be >= 0');
-    var finishS = path.finishS;
-    var mid = clampS(centerS, finishS);
-    var s0 = clampS(mid - half, finishS);
-    var s1 = clampS(mid + half, finishS);
+    var extent = pathExtent(path);
+    var mid = clampS(centerS, extent);
+    var s0 = clampS(mid - half, extent);
+    var s1 = clampS(mid + half, extent);
     if (s1 < s0) {
       var tmp = s0;
       s0 = s1;
       s1 = tmp;
     }
-    return { s0: s0, s1: s1, finishS: finishS };
+    return { s0: s0, s1: s1, finishS: path.finishS };
   }
 
   /**
@@ -84,14 +94,13 @@
     }
     var s0 = Infinity;
     var s1 = -Infinity;
-    var finishS = path.finishS;
     for (var i = 0; i < centers.length; i++) {
       assertFiniteNumber('centers[' + i + ']', centers[i]);
       var w = visibleWindow(path, centers[i], halfLength);
       if (w.s0 < s0) s0 = w.s0;
       if (w.s1 > s1) s1 = w.s1;
     }
-    return { s0: s0, s1: s1, finishS: finishS };
+    return { s0: s0, s1: s1, finishS: path.finishS };
   }
 
   /**
@@ -108,9 +117,9 @@
     assertFiniteNumber('sampleStep', step);
     if (step <= 0) throw new Error('sampleStep must be positive');
 
-    var finishS = path.finishS;
-    var a = clampS(Math.min(s0, s1), finishS);
-    var b = clampS(Math.max(s0, s1), finishS);
+    var extent = pathExtent(path);
+    var a = clampS(Math.min(s0, s1), extent);
+    var b = clampS(Math.max(s0, s1), extent);
     var out = [];
     var s = a;
     while (s < b) {
@@ -168,15 +177,15 @@
     assertFiniteNumber('spacing', gap);
     if (gap <= 0) throw new Error('spacing must be positive');
 
-    var finishS = path.finishS;
-    var a = clampS(Math.min(s0, s1), finishS);
-    var b = clampS(Math.max(s0, s1), finishS);
+    var extent = pathExtent(path);
+    var a = clampS(Math.min(s0, s1), extent);
+    var b = clampS(Math.max(s0, s1), extent);
     // World-aligned: start on a multiple of spacing so ties stay put as the window slides.
     var s = Math.ceil(a / gap) * gap;
     if (s < a) s = a;
     var out = [];
     while (s <= b + EPS) {
-      var clamped = clampS(s, finishS);
+      var clamped = clampS(s, extent);
       var p = path.offset(clamped, laneOffset);
       var ang = bodyAngle(path, clamped);
       out.push({ x: p.x, y: p.y, angle: ang, s: clamped });
@@ -252,7 +261,7 @@
   function bodyAngle(path, s) {
     assertPath(path);
     assertFiniteNumber('s', s);
-    var t = path.tangent(clampS(s, path.finishS));
+    var t = path.tangent(clampS(s, pathExtent(path)));
     assertFiniteNumber('tangent.x', t.x);
     assertFiniteNumber('tangent.y', t.y);
     return Math.atan2(t.y, t.x);
@@ -288,7 +297,7 @@
     assertFiniteNumber('s', s);
     var d = laneOffset == null ? 0 : laneOffset;
     assertFiniteNumber('laneOffset', d);
-    var clamped = clampS(s, path.finishS);
+    var clamped = clampS(s, pathExtent(path));
     var lane = path.offset(clamped, d);
     var center = path.point(clamped);
     assertFiniteNumber('lane.x', lane.x);
@@ -312,7 +321,7 @@
   function pathGrade(path, s) {
     assertPath(path);
     assertFiniteNumber('s', s);
-    var t = path.tangent(clampS(s, path.finishS));
+    var t = path.tangent(clampS(s, pathExtent(path)));
     assertFiniteNumber('tangent.x', t.x);
     assertFiniteNumber('tangent.y', t.y);
     var ax = Math.abs(t.x);
@@ -333,6 +342,7 @@
     smoothAngle: smoothAngle,
     cameraTarget: cameraTarget,
     pathGrade: pathGrade,
+    pathExtent: pathExtent,
     DEFAULT_SAMPLE_STEP: DEFAULT_SAMPLE_STEP,
     DEFAULT_TIE_SPACING: DEFAULT_TIE_SPACING,
     DEFAULT_GROUND_DEPTH: DEFAULT_GROUND_DEPTH,

@@ -83,10 +83,26 @@ describe('advanceS', () => {
     assert.equal(r.finished, false);
   });
 
-  it('clamps to finishS and sets finished', () => {
+  it('clamps to length (=== finishS without lead-out) and sets finished', () => {
     const r = advanceS(95, 10, 1, path);
     approxEqual(r.s, path.finishS);
     assert.equal(r.finished, true);
+  });
+
+  it('can pass finishS when path.length is longer, still marking finished', () => {
+    const long = {
+      finishS: 100,
+      length: 150,
+      point() { return { x: 0, y: 0 }; },
+      tangent() { return { x: 1, y: 0 }; },
+      offset() { return { x: 0, y: 0 }; },
+      incline() { return 0; },
+    };
+    const r = advanceS(95, 20, 1, long);
+    approxEqual(r.s, 115);
+    assert.equal(r.finished, true);
+    const capped = advanceS(140, 20, 1, long);
+    approxEqual(capped.s, 150);
   });
 
   it('clamps below 0', () => {
@@ -200,8 +216,8 @@ describe('trailS', () => {
     approxEqual(trailS(10, 40, path), 0);
   });
 
-  it('clamps behind positions above finishS', () => {
-    // s beyond finish with a tiny dist → behind still above finishS.
+  it('clamps behind positions above length (=== finishS without lead-out)', () => {
+    // s beyond finish with a tiny dist → behind still above finishS when length aliases finishS.
     approxEqual(trailS(path.finishS + 5, 1, path), path.finishS);
   });
 
