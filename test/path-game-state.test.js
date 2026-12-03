@@ -372,6 +372,9 @@ describe('TrainGame wiring (source contract — canvas-free)', () => {
     }
     // Independent cart culling (no early break) so looped carts can re-enter view.
     assert.match(src, /drawPathCarts[\s\S]*?if \(pivotX \+ TRAIN_WIDTH \/ 2 < 0 \|\| pivotX - TRAIN_WIDTH \/ 2 > W\) continue/);
+    // Ground ribbon extends to viewport edges when the path window is clamped.
+    assert.match(src, /drawPathGround[\s\S]*?top\.unshift\(\{\s*x:\s*-pad/);
+    assert.match(src, /drawPathGround[\s\S]*?top\.push\(\{\s*x:\s*W\s*\+\s*pad/);
     // Legacy elevated / flat branches remain for non-path levels.
     assert.ok(src.includes('drawMountainTrack'));
     assert.ok(src.includes('hasElevatedTrack()'));

@@ -2830,12 +2830,40 @@ class TrainGame {
         grad.addColorStop(0.7, mixHex('#8B7355', '#b9c6d6', snow));
         grad.addColorStop(1,   mixHex('#5e4a2a', '#8a97a8', snow));
         ctx.fillStyle = grad;
+        // Project to screen, then extend the ribbon to the viewport edges at the
+        // path endpoints so a clamped visibleWindow (race start/finish) still fills
+        // the left/right halves of the screen.
+        const half = poly.length / 2;
+        const top = [];
+        const bot = [];
+        for (let i = 0; i < half; i++) {
+            top.push({
+                x: this.pathWorldToScreenX(poly[i].x),
+                y: this.pathDrawY(poly[i].y),
+            });
+        }
+        for (let i = half; i < poly.length; i++) {
+            bot.push({
+                x: this.pathWorldToScreenX(poly[i].x),
+                y: this.pathDrawY(poly[i].y),
+            });
+        }
+        const pad = 40;
+        if (top.length && top[0].x > -pad) {
+            top.unshift({ x: -pad, y: top[0].y });
+            bot.push({ x: -pad, y: bot[bot.length - 1].y });
+        }
+        if (top.length && top[top.length - 1].x < W + pad) {
+            top.push({ x: W + pad, y: top[top.length - 1].y });
+            bot.unshift({ x: W + pad, y: bot[0].y });
+        }
         ctx.beginPath();
-        for (let i = 0; i < poly.length; i++) {
-            const sx = this.pathWorldToScreenX(poly[i].x);
-            const sy = this.pathDrawY(poly[i].y);
-            if (i === 0) ctx.moveTo(sx, sy);
-            else ctx.lineTo(sx, sy);
+        for (let i = 0; i < top.length; i++) {
+            if (i === 0) ctx.moveTo(top[i].x, top[i].y);
+            else ctx.lineTo(top[i].x, top[i].y);
+        }
+        for (let i = 0; i < bot.length; i++) {
+            ctx.lineTo(bot[i].x, bot[i].y);
         }
         ctx.closePath();
         ctx.fill();
