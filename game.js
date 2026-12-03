@@ -1394,14 +1394,19 @@ class TrainGame {
                 p.x += Math.sign(dx) * Math.min(Math.abs(dx), step);
                 // Path crowds: keep feet on the lane deck while walking along a curved lead-out.
                 if (p.pathCrowd && this.path && typeof p.s === 'number') {
-                    const ds = Math.sign(dx) * Math.min(Math.abs(dx), step);
-                    p.s = Math.max(0, Math.min(PST.pathLength(this.path), p.s + ds));
-                    const nearest = this.path.point(p.s);
-                    // Prefer the s whose world x matches the walked x when the spur is flat ±x.
+                    // Match arc position to the walked world x without assuming +s ⇒ +x
+                    // (lead-outs may travel toward decreasing x).
+                    const extent = PST.pathLength(this.path);
+                    const span = this.stations && this.stations[p.station]
+                        ? this.stations[p.station]
+                        : null;
+                    const lo = span ? span.s0 : Math.max(0, p.s - 120);
+                    const hi = span ? span.s1 : Math.min(extent, p.s + 120);
                     let bestS = p.s;
-                    let bestErr = Math.abs(nearest.x - p.x);
-                    for (const probe of [p.s - step, p.s, p.s + step]) {
-                        if (probe < 0 || probe > PST.pathLength(this.path)) continue;
+                    let bestErr = Infinity;
+                    const samples = Math.max(8, Math.ceil((hi - lo) / 4));
+                    for (let i = 0; i <= samples; i++) {
+                        const probe = lo + ((hi - lo) * i) / samples;
                         const err = Math.abs(this.path.point(probe).x - p.x);
                         if (err < bestErr) { bestErr = err; bestS = probe; }
                     }
