@@ -111,12 +111,13 @@
 
   /**
    * Two parallel rail strokes offset a small distance along the path normal from the lane centerline.
-   * Defaults mirror drawMountainTrack's [-6, -2] screen offsets as world normal offsets.
+   * Positive normal offsets sit on the left of travel (world +y on flat +x), matching "above the
+   * ties" under the y-up convention (legacy mountain draw used negative *screen* y deltas).
    * @returns {Array<Array<{x:number,y:number,s:number}>>}
    */
   function railPolylines(path, laneOffset, s0, s1, opts) {
     opts = opts || {};
-    var railOffsets = opts.railOffsets || [-6, -2];
+    var railOffsets = opts.railOffsets || [2, 6];
     if (!Array.isArray(railOffsets) || railOffsets.length === 0) {
       throw new TypeError('railOffsets must be a non-empty array');
     }
@@ -249,6 +250,21 @@
     return -bodyAngle(path, s);
   }
 
+  /**
+   * Path analogue of liftSlope's dy/dx magnitude: |ty/tx| from the unit tangent.
+   * Used to stiffen the vertical camera lerp on near-vertical faces (incline=sin never exceeds 1).
+   */
+  function pathGrade(path, s) {
+    assertPath(path);
+    assertFiniteNumber('s', s);
+    var t = path.tangent(clampS(s, path.finishS));
+    assertFiniteNumber('tangent.x', t.x);
+    assertFiniteNumber('tangent.y', t.y);
+    var ax = Math.abs(t.x);
+    if (ax < 1e-6) return Math.abs(t.y) / 1e-6;
+    return Math.abs(t.y) / ax;
+  }
+
   return {
     visibleWindow: visibleWindow,
     railPolyline: railPolyline,
@@ -259,6 +275,7 @@
     canvasBodyAngle: canvasBodyAngle,
     smoothAngle: smoothAngle,
     cameraTarget: cameraTarget,
+    pathGrade: pathGrade,
     DEFAULT_SAMPLE_STEP: DEFAULT_SAMPLE_STEP,
     DEFAULT_TIE_SPACING: DEFAULT_TIE_SPACING,
     DEFAULT_GROUND_DEPTH: DEFAULT_GROUND_DEPTH,

@@ -161,6 +161,72 @@ describe('PathRender — camera target', () => {
   });
 });
 
+describe('PathRender — pathGrade', () => {
+  it('matches |ty/tx| and exceeds 1 on a near-vertical face', () => {
+    const climb = createPolylinePath([
+      { x: 0, y: 0 },
+      { x: 1, y: 40 },
+    ]);
+    const g = PRE.pathGrade(climb, climb.finishS * 0.5);
+    assert.ok(g > 1, `expected grade > 1 on steep climb, got ${g}`);
+    const t = climb.tangent(climb.finishS * 0.5);
+    approxEqual(g, Math.abs(t.y) / Math.max(Math.abs(t.x), 1e-6), 1e-9);
+
+    const flat = createPolylinePath([{ x: 0, y: 0 }, { x: 100, y: 0 }]);
+    approxEqual(PRE.pathGrade(flat, 50), 0, 1e-9);
+  });
+});
+
+describe('PathRender — lane draw alignment under shared base', () => {
+  it('train lane y matches rail/tie y for both lanes on flat and vertical sections', () => {
+    // Screen mapping owner: screenY = base - worldY (same formula game.pathDrawY uses).
+    const base = 265; // (TRACK_FRONT + TRACK_BACK) / 2 with FRONT=278 BACK=252
+    const screenY = (worldY) => base - worldY;
+
+    const flat = createPolylinePath([{ x: 0, y: 10 }, { x: 200, y: 10 }]);
+    const vertical = createPolylinePath([{ x: 50, y: 0 }, { x: 50, y: 100 }]);
+    const lanes = [13, -13];
+
+    for (const path of [flat, vertical]) {
+      for (const lane of lanes) {
+        const s = path.finishS * 0.5;
+        const ties = PRE.tiePoses(path, lane, 0, path.finishS, 24);
+        assert.ok(ties.length >= 1);
+        // Pick the tie closest to s and compare lane geometry at that tie's s.
+        let tie = ties[0];
+        for (const t of ties) {
+          if (Math.abs(t.s - s) < Math.abs(tie.s - s)) tie = t;
+        }
+        const rail = PRE.railPolyline(path, lane, tie.s, tie.s, 8)[0];
+        const trainY = path.offset(tie.s, lane).y;
+        approxEqual(tie.y, trainY, 1e-9);
+        approxEqual(rail.y, trainY, 1e-9);
+        approxEqual(screenY(tie.y), screenY(trainY), 1e-9);
+      }
+      // Opposite lanes stay separated by the normal offset (y on flat, x on vertical).
+      const s = path.finishS * 0.5;
+      const a = path.offset(s, 13);
+      const b = path.offset(s, -13);
+      const sep = Math.hypot(a.x - b.x, a.y - b.y);
+      approxEqual(sep, 26, 1e-6);
+      if (path === flat) {
+        assert.ok(Math.abs(screenY(a.y) - screenY(b.y)) > 1, 'flat lanes collapsed in screen y');
+      } else {
+        assert.ok(Math.abs(a.x - b.x) > 1, 'vertical lanes collapsed in world x');
+      }
+    }
+  });
+
+  it('default rail offsets are positive (above ties on flat +x)', () => {
+    const flat = createPolylinePath([{ x: 0, y: 0 }, { x: 100, y: 0 }]);
+    const rails = PRE.railPolylines(flat, 0, 0, 100);
+    assert.equal(rails.length, 2);
+    // On flat +x, left normal is +y, so positive rail offsets have larger y than the tie.
+    approxEqual(rails[0][0].y, 2, 1e-9);
+    approxEqual(rails[1][0].y, 6, 1e-9);
+  });
+});
+
 describe('PathRender — input guards', () => {
   it('rejects bad path / window args', () => {
     assert.throws(() => PRE.railPolyline(null, 0, 0, 1), /path/);

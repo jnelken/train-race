@@ -97,6 +97,9 @@ const SLOPE_SPEED_GAIN = { mountain: 1.3, candy: 0.8, sahara: 0.9 };
 
 // Path-mode lane half-separation (front/back tracks). Positive normal offset = player (front).
 const PATH_LANE_HALF = (TRACK_FRONT - TRACK_BACK) / 2;
+// Single screen-space owner for path-mode lane separation: world y already includes the
+// path-normal lane offset, so both lanes share one draw base (never TRACK_FRONT/BACK ± elev).
+const PATH_DRAW_BASE = (TRACK_FRONT + TRACK_BACK) / 2;
 // Browser globals from track-motion.js / path-race-state.js / path-minimap.js / path-render.js
 // (absent in Node unit tests of those modules).
 const TM = (typeof TrackMotion !== 'undefined') ? TrackMotion : null;
@@ -1277,9 +1280,9 @@ class TrainGame {
         this.cameraX += (target - this.cameraX) * Math.min(0.5, CAMERA_LERP * this.speedScale() * Math.max(1, effSpeed / 7));
         // Near-vertical faces lift the train faster than a gentle follow can track, so the
         // vertical lerp stiffens past a 45° grade (the mountain and candy never reach it).
-        // Path mode uses |incline| (sin of tangent) so a loop's vertical face stiffens the same way.
-        const grade = this.usesPath() && this.path
-            ? Math.abs(this.path.incline(this.train.s == null ? 0 : this.train.s))
+        // Path mode uses PathRender.pathGrade (|ty/tx|) so units match liftSlope's dy/dx.
+        const grade = this.usesPath() && this.path && PRE
+            ? PRE.pathGrade(this.path, this.train.s == null ? 0 : this.train.s)
             : Math.abs(this.liftSlope(this.train.worldX + TRAIN_WIDTH / 2));
         const lerpY = Math.min(0.5, CAMERA_LERP * (1 + 1.5 * Math.max(0, grade - 1)));
         this.cameraY += (elevTarget - this.cameraY) * lerpY;
@@ -2813,7 +2816,11 @@ class TrainGame {
         if (!PRE || !this.path) return;
         const W = this.canvas.width, H = this.canvas.height;
         const win = PRE.visibleWindow(this.path, this.train.s == null ? 0 : this.train.s);
-        const poly = PRE.groundPolygon(this.path, win.s0, win.s1);
+        // Deep enough that the ribbon covers the viewport bottom without a soft-floor rect
+        // that would climb over the horizon when cameraY goes negative.
+        const poly = PRE.groundPolygon(this.path, win.s0, win.s1, {
+            depth: Math.max(PRE.DEFAULT_GROUND_DEPTH, H + 400),
+        });
         const playerElev = this.train.elev;
         const surfaceY = HORIZON_Y - playerElev;
         const grad = ctx.createLinearGradient(0, surfaceY - 30, 0, surfaceY + 300);
@@ -2826,19 +2833,22 @@ class TrainGame {
         ctx.beginPath();
         for (let i = 0; i < poly.length; i++) {
             const sx = this.worldToScreen(poly[i].x);
-            const sy = HORIZON_Y - poly[i].y;
+            const sy = PATH_DRAW_BASE - poly[i].y;
             if (i === 0) ctx.moveTo(sx, sy);
             else ctx.lineTo(sx, sy);
         }
         ctx.closePath();
         ctx.fill();
-        // Soft floor so thin ribbons still cover the bottom of the viewport.
-        ctx.fillStyle = grad;
-        ctx.fillRect(0, H * 0.55, W, H * 0.55 + this.visualAmpMax());
     }
 
-    // Path-mode rails + ties for one lane (TRACK_BACK rival / TRACK_FRONT player).
-    drawPathTrack(ctx, baseGroundY, laneOffset) {
+    // Invariant (path-mode lane separation): world y already includes the path-normal lane
+    // offset — both lanes share PATH_DRAW_BASE. Never mix TRACK_FRONT/BACK with offset geometry.
+    pathDrawY(worldY) {
+        return PATH_DRAW_BASE - worldY;
+    }
+
+    // Path-mode rails + ties for one lane. laneOffset owns front/back separation.
+    drawPathTrack(ctx, laneOffset) {
         if (!PRE || !this.path) return;
         const candy = this.theme === 'candy' || (this.def && this.def.track && this.theme === 'candy');
         const colors = this.trackColors(!!(this.def && this.def.lightHud) || candy);
@@ -2847,7 +2857,7 @@ class TrainGame {
         ctx.fillStyle = colors.tie;
         for (const tie of ties) {
             const sx = this.worldToScreen(tie.x);
-            const sy = baseGroundY - tie.y;
+            const sy = this.pathDrawY(tie.y);
             // canvasBodyAngle == -atan2; ties use the same canvas pitch as the consist.
             const canvasAng = -tie.angle;
             ctx.save();
@@ -2865,7 +2875,7 @@ class TrainGame {
             ctx.beginPath();
             for (let i = 0; i < line.length; i++) {
                 const sx = this.worldToScreen(line[i].x);
-                const sy = baseGroundY - line[i].y;
+                const sy = this.pathDrawY(line[i].y);
                 if (i === 0) ctx.moveTo(sx, sy);
                 else ctx.lineTo(sx, sy);
             }
@@ -2873,11 +2883,28 @@ class TrainGame {
         }
     }
 
-    // Path-mode consist: same pivot as mountain elevated draw, angles already canvas-smoothed.
+    // Path-mode carts: pivot on the lane's world y (same owner as drawPathTrack).
+    drawPathCarts(ctx, train, laneOffset, stripeColor, windowColor, wheelFrame, marks) {
+        for (let ci = 0; ci < train.carts.length; ci++) {
+            const cart = train.carts[ci];
+            const cartSX = this.worldToScreen(cart.centerX - TRAIN_WIDTH / 2);
+            if (cartSX + TRAIN_WIDTH < 0) break;
+            const laneY = this.path.offset(cart.s == null ? 0 : cart.s, laneOffset).y;
+            ctx.save();
+            ctx.translate(cartSX + TRAIN_WIDTH / 2, this.pathDrawY(laneY));
+            ctx.rotate(cart.angle);
+            ctx.translate(-TRAIN_WIDTH / 2, -TRAIN_HEIGHT);
+            this.drawSingleCart(ctx, 0, 0, stripeColor, windowColor, wheelFrame, false);
+            this.drawMarksFor(ctx, marks, ci + 1, 0, 0);
+            ctx.restore();
+        }
+    }
+
+    // Path-mode consist: same pivot as the lane rails (path-normal world y → PATH_DRAW_BASE).
     drawPathTrain(ctx, who) {
         const opp = who === 'opponent';
         const body = opp ? this.opponent : this.train;
-        const baseY = opp ? TRACK_BACK : TRACK_FRONT;
+        const laneOffset = opp ? this.pathLanes.rival : this.pathLanes.player;
         const sprites = opp ? OPPONENT_SPRITES : TRAIN_SPRITES;
         const stripe = opp ? '#3498db' : '#e74c3c';
         const win = opp ? '#2980b9' : '#3498db';
@@ -2887,9 +2914,10 @@ class TrainGame {
         const marks = this.marks[opp ? 'opponent' : 'player'];
         this._doors = body.doorOpen;
         this._doorTint = opp ? 'opponent' : null;
-        this.drawMountainCarts(ctx, body, baseY, stripe, win, wheelFrame, marks);
+        this.drawPathCarts(ctx, body, laneOffset, stripe, win, wheelFrame, marks);
+        const laneY = this.path.offset(body.s == null ? 0 : body.s, laneOffset).y;
         ctx.save();
-        ctx.translate(sx + TRAIN_WIDTH / 2, baseY - body.elev);
+        ctx.translate(sx + TRAIN_WIDTH / 2, this.pathDrawY(laneY));
         ctx.rotate(body.angle);
         ctx.translate(-TRAIN_WIDTH / 2, -TRAIN_HEIGHT);
         if (flame) this.drawFlame(ctx, 0, 44);
@@ -3560,7 +3588,7 @@ class TrainGame {
         const oppBob  = isCity ? Math.sin(Date.now() / 400) * 2.5 : 0;
         const trainBob = isCity ? Math.sin(Date.now() / 400 + 1) * 2.5 : 0;
 
-        if (pathMode) this.drawPathTrack(ctx, TRACK_BACK, this.pathLanes.rival);
+        if (pathMode) this.drawPathTrack(ctx, this.pathLanes.rival);
         else if (elevated) this.drawMountainTrack(ctx, TRACK_BACK);
         else this.drawTrack(ctx, TRACK_BACK, 0.85, isCandy);
         const opponentSX = this.worldToScreen(this.opponent.worldX);
@@ -3622,7 +3650,7 @@ class TrainGame {
             if (fgVParallax) ctx.translate(0, -fgVParallax);
         }
 
-        if (pathMode) this.drawPathTrack(ctx, TRACK_FRONT, this.pathLanes.player);
+        if (pathMode) this.drawPathTrack(ctx, this.pathLanes.player);
         else if (elevated) this.drawMountainTrack(ctx, TRACK_FRONT);
         else this.drawTrack(ctx, TRACK_FRONT, 1.0, isCandy);
         this.drawFinishLine(ctx);
@@ -3724,7 +3752,7 @@ class TrainGame {
 
         if (mech && mech.drawZones) mech.drawZones(ctx, this.mechState, this, 'ground');
 
-        if (pathMode) this.drawPathTrack(ctx, TRACK_BACK, this.pathLanes.rival);
+        if (pathMode) this.drawPathTrack(ctx, this.pathLanes.rival);
         else if (elevated) this.drawMountainTrack(ctx, TRACK_BACK);
         else this.drawTrack(ctx, TRACK_BACK, 0.85);
         const oppAlpha = mech && mech.opponentAlpha ? mech.opponentAlpha(this.mechState, this) : 1;
@@ -3744,7 +3772,7 @@ class TrainGame {
             }
         }
 
-        if (pathMode) this.drawPathTrack(ctx, TRACK_FRONT, this.pathLanes.player);
+        if (pathMode) this.drawPathTrack(ctx, this.pathLanes.player);
         else if (elevated) this.drawMountainTrack(ctx, TRACK_FRONT);
         else this.drawTrack(ctx, TRACK_FRONT, 1.0);
         this.drawFinishLine(ctx);
