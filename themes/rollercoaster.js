@@ -297,12 +297,104 @@
     };
   }
 
+  /** One owner for the stall / lift speed policy used by registerTheme and tests. */
+  function createMechanic() {
+    return {
+      marks: {
+        kind: 'coaster_grease',
+        trigger: 'penalty',
+        rate: 0.2,
+        r: [3.5, 7.5],
+        y: [10, 42],
+        hot: 6,
+        life: 48,
+        perPart: 14,
+      },
+      fx: [
+        {
+          kind: 'coaster_spark',
+          trigger: 'penalty',
+          rate: 0.6,
+          n: 2,
+          r: [1.4, 3],
+          vx: [-3.5, 0.5],
+          vy: [2, 7],
+          g: 0.3,
+          life: [0.35, 0.85],
+          inherit: 0.75,
+        },
+        {
+          kind: 'coaster_wind',
+          trigger: 'any',
+          rate: 0.18,
+          r: [2, 4],
+          vx: [-4, -1],
+          vy: [-1, 1],
+          g: 0,
+          life: [0.25, 0.55],
+          inherit: 0.4,
+        },
+      ],
+
+      init: function (game) {
+        var finishX = game.finishLineWorldX;
+        var features = featureSpans(finishX);
+        var crest = features.loopCrest || { s0: 0, s1: 0 };
+        var warnLen = Math.max(220, (crest.s1 - crest.s0) * 4);
+        return {
+          stall: crest,
+          warn: { s0: Math.max(0, crest.s0 - warnLen), s1: crest.s0 },
+          lift: features.liftHill,
+          back: features.backTrack,
+          layout: features.layout,
+          finishS: features.finishS,
+        };
+      },
+
+      // Shared stall at the crest for both trains (boost relief via speedMultFor).
+      speedMult: function (state, x, t, game, who) {
+        var s = bodyS(game, who);
+        if (inSpan(s, state.stall)) return 0.22;
+        // Mild chain drag on the lift — same for both, telegraphed by the climb itself.
+        if (inSpan(s, state.lift)) return 0.72;
+        return 1;
+      },
+
+      drawZones: function (ctx, state, game, pass) {
+        if (!state || !state.stall) return;
+        var path = game.path;
+        if (!path || typeof game.pathWorldToScreenX !== 'function') return;
+        var stall = state.stall;
+        var warn = state.warn;
+        if (pass === 'ground') {
+          strokePathBand(ctx, game, path, warn.s0, warn.s1, 'rgba(255, 210, 60, 0.28)', 14);
+          strokePathBand(ctx, game, path, stall.s0, stall.s1, 'rgba(220, 50, 40, 0.45)', 16);
+        } else if (pass === 'over') {
+          drawCrestWarning(ctx, game, path, warn, stall, game.gameState.time);
+        }
+      },
+
+      minimapMarks: function (state) {
+        if (!state || !state.layout) return [];
+        var L = state.layout;
+        // World-x band covering the loop so the elevation minimap (and any x-based
+        // overlay) still shows the hazard when path minimap marks are unavailable.
+        return [{
+          x0: L.loopCx - L.R,
+          x1: L.loopCx + L.R,
+          color: '#e04848',
+        }];
+      },
+    };
+  }
+
   var api = {
     id: 'rollercoaster',
     buildRollerCoasterPoints: buildRollerCoasterPoints,
     buildRollerCoasterPath: buildRollerCoasterPath,
     featureSpans: featureSpans,
     courseLayout: courseLayout,
+    createMechanic: createMechanic,
   };
 
   if (typeof module === 'object' && module.exports) {
@@ -430,93 +522,7 @@
         drawHandsUp(ctx, game);
       },
 
-      mechanic: {
-        marks: {
-          kind: 'coaster_grease',
-          trigger: 'penalty',
-          rate: 0.2,
-          r: [3.5, 7.5],
-          y: [10, 42],
-          hot: 6,
-          life: 48,
-          perPart: 14,
-        },
-        fx: [
-          {
-            kind: 'coaster_spark',
-            trigger: 'penalty',
-            rate: 0.6,
-            n: 2,
-            r: [1.4, 3],
-            vx: [-3.5, 0.5],
-            vy: [2, 7],
-            g: 0.3,
-            life: [0.35, 0.85],
-            inherit: 0.75,
-          },
-          {
-            kind: 'coaster_wind',
-            trigger: 'any',
-            rate: 0.18,
-            r: [2, 4],
-            vx: [-4, -1],
-            vy: [-1, 1],
-            g: 0,
-            life: [0.25, 0.55],
-            inherit: 0.4,
-          },
-        ],
-
-        init: function (game) {
-          var finishX = game.finishLineWorldX;
-          var features = featureSpans(finishX);
-          var crest = features.loopCrest || { s0: 0, s1: 0 };
-          var warnLen = Math.max(220, (crest.s1 - crest.s0) * 4);
-          return {
-            stall: crest,
-            warn: { s0: Math.max(0, crest.s0 - warnLen), s1: crest.s0 },
-            lift: features.liftHill,
-            back: features.backTrack,
-            layout: features.layout,
-            finishS: features.finishS,
-          };
-        },
-
-        // Shared stall at the crest for both trains (boost relief via speedMultFor).
-        speedMult: function (state, x, t, game, who) {
-          var s = bodyS(game, who);
-          if (inSpan(s, state.stall)) return 0.22;
-          // Mild chain drag on the lift — same for both, telegraphed by the climb itself.
-          if (inSpan(s, state.lift)) return 0.72;
-          return 1;
-        },
-
-        drawZones: function (ctx, state, game, pass) {
-          if (!state || !state.stall) return;
-          var path = game.path;
-          if (!path || typeof game.pathWorldToScreenX !== 'function') return;
-          var stall = state.stall;
-          var warn = state.warn;
-          if (pass === 'ground') {
-            strokePathBand(ctx, game, path, warn.s0, warn.s1, 'rgba(255, 210, 60, 0.28)', 14);
-            strokePathBand(ctx, game, path, stall.s0, stall.s1, 'rgba(220, 50, 40, 0.45)', 16);
-          } else if (pass === 'over') {
-            drawCrestWarning(ctx, game, path, warn, stall, game.gameState.time);
-          }
-        },
-
-        minimapMarks: function (state) {
-          if (!state || !state.layout) return [];
-          var L = state.layout;
-          // World-x band covering the loop so the elevation minimap (and any x-based
-          // overlay) still shows the hazard when path minimap marks are unavailable.
-          return [{
-            x0: L.loopCx - L.R,
-            x1: L.loopCx + L.R,
-            color: '#e04848',
-          }];
-        },
-      },
+      mechanic: createMechanic(),
     });
   }
 

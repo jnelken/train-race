@@ -271,38 +271,26 @@ describe('rollercoaster full-race win and lose', () => {
 
 describe('rollercoaster stall mechanic (s-based, both trains)', () => {
   it('applies the same crest stall multiplier to player and opponent', () => {
-    // Load theme registration side effects via a minimal ThemeKit stub is unnecessary —
-    // exercise the exported feature spans + the speedMult logic by re-reading source contracts.
-    const features = roller.featureSpans(FINISH_X);
-    assert.ok(features.loopCrest);
-    assert.ok(features.liftHill);
+    const mech = roller.createMechanic();
+    assert.equal(typeof mech.speedMult, 'function');
+    const state = mech.init({ finishLineWorldX: FINISH_X });
+    assert.ok(state.stall, 'init must place a crest stall span');
+    assert.ok(state.lift, 'init must place a lift span');
 
-    // Reconstruct the published mechanic policy without the browser registerTheme path.
-    function speedMult(state, _x, _t, game, who) {
-      const body = who === 'opponent' ? game.opponent : game.train;
-      const s = body.s;
-      if (s >= state.stall.s0 && s <= state.stall.s1) return 0.22;
-      if (state.lift && s >= state.lift.s0 && s <= state.lift.s1) return 0.72;
-      return 1;
-    }
-    const state = {
-      stall: features.loopCrest,
-      lift: features.liftHill,
-    };
-    const midCrest = (features.loopCrest.s0 + features.loopCrest.s1) / 2;
+    const midCrest = (state.stall.s0 + state.stall.s1) / 2;
     const game = {
       train: { s: midCrest },
       opponent: { s: midCrest },
     };
-    const kp = speedMult(state, 0, 0, game, 'player');
-    const ko = speedMult(state, 0, 0, game, 'opponent');
+    const kp = mech.speedMult(state, 0, 0, game, 'player');
+    const ko = mech.speedMult(state, 0, 0, game, 'opponent');
     assert.equal(kp, ko);
     assert.ok(kp >= 0.02 && kp <= 2.5);
     assert.ok(kp < 0.5, 'crest stall must be a real penalty');
 
     game.train.s = 10;
     game.opponent.s = 10;
-    assert.equal(speedMult(state, 0, 0, game, 'player'), 1);
+    assert.equal(mech.speedMult(state, 0, 0, game, 'player'), 1);
   });
 });
 
