@@ -454,6 +454,10 @@ describe('rollercoaster wiring', () => {
     assert.ok(drawn.length > 0, 'drawHazardFx must render spawned particles');
 
     const pivotSx = gm.pathWorldToScreenX(gm.train.worldX);
+    assert.ok(
+      Math.abs(Math.abs(gm.train.angle) - Math.PI) < 0.5,
+      'fixture must be near the inverted crest'
+    );
     for (const d of drawn) {
       assert.ok(Number.isFinite(d.railY), 'particle must carry lane railY');
       const expectedSx = gm.pathWorldToScreenX(d.worldX);
@@ -471,6 +475,15 @@ describe('rollercoaster wiring', () => {
         `particle sx ${d.x} too far from loco pivot ${pivotSx}`
       );
     }
+    // At angle ≈ π, a center-relative wheel offset lx maps to world x ≈ center - lx
+    // (unrotated spawn would place it at center + lx on the wrong side of the car).
+    const sample = gm.fxList.find((p) => p.who === 'player' && Number.isFinite(p.x));
+    assert.ok(sample, 'need a player particle sample');
+    const dx = sample.x - gm.train.worldX;
+    assert.ok(
+      Math.abs(dx) <= 160 / 2 + 1,
+      `rotated crest particle should stay within half a car of the pivot (dx=${dx})`
+    );
   });
 
   it('non-path shipping themes still omit path(); rollercoaster is the path ship exception', () => {

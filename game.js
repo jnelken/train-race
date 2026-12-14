@@ -1032,24 +1032,40 @@ class TrainGame {
                 for (let j = 0; j < (sp.n || 1); j++) {
                     const body = sp.at === 'body';
                     // Elevation: worldX is the loco left edge and eachCar cx is nose-ish
-                    // (left = cx - TRAIN_WIDTH). Path: worldX/centerX are lane centers, so
-                    // the drawn left edge is center - TRAIN_WIDTH/2.
+                    // (left = cx - TRAIN_WIDTH). Path: worldX/centerX are lane centers;
+                    // rotate local anchors by the car angle so inverted crest sparks stay on wheels.
                     const pathCenters = this.usesPath();
                     const centerX = pathCenters
                         ? (part === 0 ? train.worldX : (cart && cart.centerX))
                         : null;
+                    const angle = pathCenters
+                        ? (part === 0 ? (train.angle || 0) : ((cart && cart.angle) || 0))
+                        : 0;
                     const left = pathCenters && Number.isFinite(centerX)
                         ? centerX - TRAIN_WIDTH / 2
                         : cx - TRAIN_WIDTH;
-                    const px = body
-                        ? left + TRAIN_RIG.bodyX[0] + Math.random() * (TRAIN_RIG.bodyX[1] - TRAIN_RIG.bodyX[0])
-                        : left + TRAIN_RIG.wheelX[Math.floor(Math.random() * TRAIN_RIG.wheelX.length)];
+                    const localX = body
+                        ? TRAIN_RIG.bodyX[0] + Math.random() * (TRAIN_RIG.bodyX[1] - TRAIN_RIG.bodyX[0])
+                        : TRAIN_RIG.wheelX[Math.floor(Math.random() * TRAIN_RIG.wheelX.length)];
                     const h = body
                         ? TRAIN_HEIGHT - (TRAIN_RIG.bodyY[0] + Math.random() * (TRAIN_RIG.bodyY[1] - TRAIN_RIG.bodyY[0]))
                         : R(sp.y, 4);
+                    const lx = localX - TRAIN_WIDTH / 2; // center-relative along the car
+                    const cos = Math.cos(angle);
+                    const sin = Math.sin(angle);
+                    const px = pathCenters && Number.isFinite(centerX)
+                        ? centerX + lx * cos - h * sin
+                        : left + localX;
+                    const spawnRailY = pathCenters && railY != null
+                        ? railY + lx * sin + h * cos
+                        : railY;
                     const inherit = typeof sp.inherit === 'function' ? sp.inherit(k) : (sp.inherit ?? 1);
                     list.push({
-                        kind: sp.kind, who, x: px, h, railY,
+                        kind: sp.kind, who, x: px,
+                        // Path: height is already baked into spawnRailY along the car normal.
+                        h: pathCenters ? 0 : h,
+                        railY: spawnRailY,
+                        angle,
                         vx: train.vx * this.speedScale() * inherit + R(sp.vx, 0), vy: R(sp.vy, 2), g: sp.g ?? 0.25,
                         age: 0, life: R(sp.life, 0.8), r: R(sp.r, 3), seed: Math.random() * 1000,
                         land: sp.land || 'die', style: sp.style || {},
