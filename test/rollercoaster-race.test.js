@@ -320,14 +320,22 @@ describe('rollercoaster wiring', () => {
     assert.match(src, /drawHandsUp/);
   });
 
-  it('game.js hazard fx use frozen railY + pathDrawY in path mode (table of owners)', () => {
+  it('game.js hazard fx use frozen lane-offset railY + pathDrawY in path mode', () => {
     // Invariant owner: TrainGame.updateFx / drawHazardFx — every fx particle's rail
-    // contact must come from spawn-time railY when usesPath(), not getElevation(x).
+    // contact must come from path.offset(s, lane) at spawn when usesPath(), not elev
+    // (centerline) or getElevation(x).
     const src = fs.readFileSync(path.join(__dirname, '..', 'game.js'), 'utf8');
-    assert.match(src, /railY/);
+    assert.match(src, /path\.offset\(s,\s*lane\)\.y/);
     assert.match(src, /pathDrawY\(p\.railY\)/);
-    // Elevation branch still owned by the same function.
     assert.match(src, /base - this\.getElevation\(p\.x\) - p\.h/);
+  });
+
+  it('drawHandsUp uses each car path angle and lane offset height', () => {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'themes/rollercoaster.js'), 'utf8');
+    const hands = src.slice(src.indexOf('function drawHandsUp'));
+    assert.match(hands, /car\.angle/);
+    assert.match(hands, /path\.offset\(car\.s,\s*entry\.lane\)\.y/);
+    assert.equal(/train\.elev/.test(hands), false);
   });
 
   it('non-path shipping themes still omit path(); rollercoaster is the path ship exception', () => {

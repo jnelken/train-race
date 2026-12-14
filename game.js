@@ -1011,11 +1011,17 @@ class TrainGame {
             if (Math.abs(cx - this.cameraX) > reach) return;
             const k = mech.speedMult ? mech.speedMult(this.mechState, cx, t, this, who) : 1;
             const speed = Math.min(Math.max(train.vx, 0) / 4, 1.2);
-            // Path mode: world x is multi-valued; freeze the car's rail world-y at spawn.
+            // Path mode: elev stores centerline y; rails/trains draw at lane offset y.
+            // Freeze the lane rail height for this car at spawn (not elev / getElevation).
             const cart = part > 0 ? train.carts[part - 1] : null;
-            const railY = this.usesPath()
-                ? (cart && Number.isFinite(cart.elev) ? cart.elev : (train.elev || 0))
-                : null;
+            let railY = null;
+            if (this.usesPath() && this.path && this.pathLanes) {
+                const lane = who === 'opponent' ? this.pathLanes.rival : this.pathLanes.player;
+                const s = part === 0 ? train.s : (cart && cart.s);
+                if (Number.isFinite(s) && typeof this.path.offset === 'function') {
+                    railY = this.path.offset(s, lane).y;
+                }
+            }
             for (const sp of specs) {
                 let power = 0;
                 if (sp.trigger === 'ambient') power = 1;

@@ -605,24 +605,39 @@
   }
 
   function drawHandsUp(ctx, game) {
-    if (!game.path || typeof ThemeKit === 'undefined' || !ThemeKit.eachCar) return;
-    ThemeKit.eachCar(game, function (who, train, part, cx) {
-      if (!train || typeof train.angle !== 'number') return;
-      if (Math.abs(Math.abs(train.angle) - Math.PI) > 0.7) return;
-      var sx = typeof game.pathWorldToScreenX === 'function'
-        ? game.pathWorldToScreenX(cx)
-        : ThemeKit.sx(game, cx);
-      var sy = typeof game.pathDrawY === 'function'
-        ? game.pathDrawY(train.elev || 0)
-        : ThemeKit.railY(game, who, cx);
-      ctx.strokeStyle = 'rgba(255, 220, 200, 0.85)';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(sx - 6, sy - 18);
-      ctx.lineTo(sx - 10, sy - 34);
-      ctx.moveTo(sx + 6, sy - 18);
-      ctx.lineTo(sx + 10, sy - 34);
-      ctx.stroke();
-    });
+    if (!game.path || !game.pathLanes || typeof game.pathDrawY !== 'function') return;
+    var parts = [
+      { who: 'player', train: game.train, lane: game.pathLanes.player },
+      { who: 'opponent', train: game.opponent, lane: game.pathLanes.rival },
+    ];
+    for (var pi = 0; pi < parts.length; pi++) {
+      var entry = parts[pi];
+      var train = entry.train;
+      if (!train) continue;
+      var cars = [{ s: train.s, angle: train.angle, x: train.worldX }];
+      for (var ci = 0; ci < (train.carts || []).length; ci++) {
+        var cart = train.carts[ci];
+        if (!cart) continue;
+        cars.push({ s: cart.s, angle: cart.angle, x: cart.centerX });
+      }
+      for (var i = 0; i < cars.length; i++) {
+        var car = cars[i];
+        if (typeof car.angle !== 'number' || !Number.isFinite(car.s)) continue;
+        if (Math.abs(Math.abs(car.angle) - Math.PI) > 0.7) continue;
+        var laneY = game.path.offset(car.s, entry.lane).y;
+        var sx = typeof game.pathWorldToScreenX === 'function'
+          ? game.pathWorldToScreenX(car.x)
+          : car.x;
+        var sy = game.pathDrawY(laneY);
+        ctx.strokeStyle = 'rgba(255, 220, 200, 0.85)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(sx - 6, sy - 18);
+        ctx.lineTo(sx - 10, sy - 34);
+        ctx.moveTo(sx + 6, sy - 18);
+        ctx.lineTo(sx + 10, sy - 34);
+        ctx.stroke();
+      }
+    }
   }
 })(typeof globalThis !== 'undefined' ? globalThis : this);
