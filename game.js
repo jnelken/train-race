@@ -1064,9 +1064,20 @@ class TrainGame {
                         ? railY - lx * sin
                         : railY;
                     const inherit = typeof sp.inherit === 'function' ? sp.inherit(k) : (sp.inherit ?? 1);
+                    // Path world-x can run left (loop / back-track). train.vx is forward
+                    // arc speed, so inherit + car-relative spray must ride the tangent's dx.
+                    let tanX = 1;
+                    if (pathCenters && this.path && typeof this.path.tangent === 'function') {
+                        const sCar = part === 0 ? train.s : (cart && cart.s);
+                        if (Number.isFinite(sCar)) {
+                            const tan = this.path.tangent(sCar);
+                            if (tan && Number.isFinite(tan.x)) tanX = tan.x;
+                        }
+                    }
+                    const along = train.vx * this.speedScale() * inherit + R(sp.vx, 0);
                     list.push({
                         kind: sp.kind, who, x: px, h, railY: spawnRailY, angle,
-                        vx: train.vx * this.speedScale() * inherit + R(sp.vx, 0), vy: R(sp.vy, 2), g: sp.g ?? 0.25,
+                        vx: along * tanX, vy: R(sp.vy, 2), g: sp.g ?? 0.25,
                         age: 0, life: R(sp.life, 0.8), r: R(sp.r, 3), seed: Math.random() * 1000,
                         land: sp.land || 'die', style: sp.style || {},
                     });

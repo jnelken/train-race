@@ -590,6 +590,52 @@ describe('rollercoaster wiring', () => {
       gm.train.carts = savedPlayerCarts;
       gm.opponent.carts = savedOppCarts;
     }
+
+    // Leftward back-track: inherited + car-relative vx must follow path tangent.x (< 0).
+    const backMid = (features.backTrack.s0 + features.backTrack.s1) / 2;
+    gm.train.s = backMid;
+    gm.opponent.s = backMid;
+    for (const cart of gm.train.carts) cart.s = backMid;
+    for (const cart of gm.opponent.carts) cart.s = backMid;
+    PRS.advanceBodyOnPath(gm.train, 0, racePath, lanes.player, TrackMotion);
+    PRS.spaceCartsOnPath(gm.train, racePath, lanes.player, 160, TrackMotion);
+    gm.cameraX = gm.train.worldX;
+    gm.train.vx = 8;
+    gm.opponent.vx = 8;
+    const tanX = racePath.tangent(gm.train.s).x;
+    assert.ok(tanX < -0.3, `fixture must be on a leftward segment (tan.x=${tanX})`);
+    gm.train.carts = [];
+    gm.opponent.carts = [];
+    gm.fxList = [];
+    // Stall fx only fire when speedMult < 1; force a soft penalty off the crest.
+    const origSpeedMult = def.mechanic.speedMult;
+    def.mechanic.speedMult = () => 0.5;
+    Math.random = () => 0;
+    try {
+      gm.updateFx(1 / 60);
+    } finally {
+      Math.random = realRandom;
+      def.mechanic.speedMult = origSpeedMult;
+    }
+    const leftward = gm.fxList.filter((p) => p.who === 'player');
+    assert.ok(leftward.length > 0, 'back-track must spawn path particles');
+    // Math.random=0 ⇒ spark rel vx = -3.5, inherit = 0.75. World vx must be
+    // (train.vx * speedScale * inherit + rel) * tan.x — not raw along.
+    const ss = gm.speedScale();
+    const expectedSparkVx = (gm.train.vx * ss * 0.75 + (-3.5)) * tanX;
+    const sparks = leftward.filter((p) => p.kind === 'coaster_spark');
+    assert.ok(sparks.length > 0, 'back-track must spawn coaster_spark');
+    for (const p of sparks) {
+      assert.ok(
+        Math.abs(p.vx - expectedSparkVx) < 1e-9,
+        `spark vx ${p.vx} != tangent-projected ${expectedSparkVx} (tan.x=${tanX})`
+      );
+    }
+    const x0 = sparks.map((p) => p.x);
+    gm.updateFx(1 / 60, false);
+    sparks.forEach((p, i) => {
+      assert.ok(p.x < x0[i], `spark must drift left with the car (x ${x0[i]} → ${p.x})`);
+    });
   });
 
   it('non-path shipping themes still omit path(); rollercoaster is the path ship exception', () => {
