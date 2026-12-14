@@ -54,9 +54,12 @@ function runMoonRace(racePath, playerSpeed, rivalSpeed, opts = {}) {
   const maxSteps = opts.maxSteps ?? 500000;
   const features = opts.features;
   assert.ok(features && features.shears && features.shears.length, 'shear spans required');
+  const mech = opts.mechanic || moon.createMechanic();
+  const mechState = opts.mechState || mech.init({ finishLineWorldX: opts.finishX || FINISH_X });
 
   const player = makeBody(lanes.player);
   const rival = makeBody(lanes.rival);
+  const game = { train: player, opponent: rival, path: racePath };
 
   let result = null;
   let prevPs = -1;
@@ -65,6 +68,8 @@ function runMoonRace(racePath, playerSpeed, rivalSpeed, opts = {}) {
   let sawShearDeck = false;
   let sawMoon = false;
   let maxY = 0;
+  let shearStepPlayer = null;
+  let freeStepPlayer = null;
 
   for (let i = 0; i < maxSteps; i++) {
     PRS.applyPathSlopeMult(player, racePath, {}, TrackMotion);
@@ -73,16 +78,29 @@ function runMoonRace(racePath, playerSpeed, rivalSpeed, opts = {}) {
     assert.ok(player.slopeMult >= SLOPE_MIN - 1e-9);
     assert.ok(player.slopeMult <= SLOPE_MAX + 1e-9);
 
+    const pMult = mech.speedMult(mechState, player.worldX, 0, game, 'player');
+    const rMult = mech.speedMult(mechState, rival.worldX, 0, game, 'opponent');
+    assert.ok(pMult >= 0.02 && pMult <= 2.5);
+    assert.ok(rMult >= 0.02 && rMult <= 2.5);
+
     if (!player.finished) {
+      const step = playerSpeed * player.slopeMult * pMult;
+      const inShear = features.shears.some(
+        (sh) => player.s >= sh.s0 && player.s <= sh.s1
+      );
+      if (inShear && shearStepPlayer == null) shearStepPlayer = step;
+      if (!inShear && pMult === 1 && freeStepPlayer == null && player.s > 50) {
+        freeStepPlayer = playerSpeed * player.slopeMult;
+      }
       const stepped = PRS.advanceBodyOnPath(
-        player, playerSpeed * player.slopeMult, racePath, lanes.player, TrackMotion
+        player, step, racePath, lanes.player, TrackMotion
       );
       PRS.spaceCartsOnPath(player, racePath, lanes.player, cartGap, TrackMotion);
       if (stepped.finished) player.finished = true;
     }
     if (!rival.finished) {
       const stepped = PRS.advanceBodyOnPath(
-        rival, rivalSpeed * rival.slopeMult, racePath, lanes.rival, TrackMotion
+        rival, rivalSpeed * rival.slopeMult * rMult, racePath, lanes.rival, TrackMotion
       );
       PRS.spaceCartsOnPath(rival, racePath, lanes.rival, cartGap, TrackMotion);
       if (stepped.finished) rival.finished = true;
@@ -120,7 +138,10 @@ function runMoonRace(racePath, playerSpeed, rivalSpeed, opts = {}) {
   }
 
   assert.ok(player.finished && rival.finished, 'both trains must reach finishS');
-  return { player, rival, result, sawClimb, sawShearDeck, sawMoon, maxY };
+  return {
+    player, rival, result, sawClimb, sawShearDeck, sawMoon, maxY,
+    shearStepPlayer, freeStepPlayer, mechState,
+  };
 }
 
 describe('moonascent theme path geometry', () => {
@@ -229,6 +250,12 @@ describe('moonascent full-race win and lose', () => {
     assert.ok(out.sawShearDeck, 'race must pass a shear deck');
     assert.ok(out.sawMoon, 'race must reach the lunar station');
     assert.ok(out.maxY > 300, `must gain altitude (maxY=${out.maxY})`);
+    assert.ok(out.shearStepPlayer != null, 'race must sample a shear step');
+    assert.ok(out.freeStepPlayer != null, 'race must sample a free step');
+    assert.ok(
+      out.shearStepPlayer < out.freeStepPlayer * 0.6,
+      `shear must cut advance (shear=${out.shearStepPlayer}, free=${out.freeStepPlayer})`
+    );
   });
 
   it('slower player loses with finite poses through the full course', () => {
