@@ -388,6 +388,13 @@
     };
   }
 
+  /** Same 2D map as ctx.rotate(angle) on a local (lx, ly) offset from the rail pivot. */
+  function canvasRotateLocal(lx, ly, angle) {
+    var c = Math.cos(angle);
+    var s = Math.sin(angle);
+    return { x: lx * c - ly * s, y: lx * s + ly * c };
+  }
+
   var api = {
     id: 'rollercoaster',
     buildRollerCoasterPoints: buildRollerCoasterPoints,
@@ -395,6 +402,7 @@
     featureSpans: featureSpans,
     courseLayout: courseLayout,
     createMechanic: createMechanic,
+    canvasRotateLocal: canvasRotateLocal,
   };
 
   if (typeof module === 'object' && module.exports) {
@@ -629,13 +637,23 @@
           ? game.pathWorldToScreenX(car.x)
           : car.x;
         var sy = game.pathDrawY(laneY);
+        // Local “up” (negative y) must follow ctx.rotate(car.angle) like the car body,
+        // or inverted-crest hands float above the rail while the car hangs below.
+        var a = car.angle;
+        var hands = [
+          { bx: -6, by: -18, tx: -10, ty: -34 },
+          { bx: 6, by: -18, tx: 10, ty: -34 },
+        ];
         ctx.strokeStyle = 'rgba(255, 220, 200, 0.85)';
         ctx.lineWidth = 1.5;
         ctx.beginPath();
-        ctx.moveTo(sx - 6, sy - 18);
-        ctx.lineTo(sx - 10, sy - 34);
-        ctx.moveTo(sx + 6, sy - 18);
-        ctx.lineTo(sx + 10, sy - 34);
+        for (var hi = 0; hi < hands.length; hi++) {
+          var h = hands[hi];
+          var base = canvasRotateLocal(h.bx, h.by, a);
+          var tip = canvasRotateLocal(h.tx, h.ty, a);
+          ctx.moveTo(sx + base.x, sy + base.y);
+          ctx.lineTo(sx + tip.x, sy + tip.y);
+        }
         ctx.stroke();
       }
     }

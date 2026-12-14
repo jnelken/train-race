@@ -335,7 +335,28 @@ describe('rollercoaster wiring', () => {
     const hands = src.slice(src.indexOf('function drawHandsUp'));
     assert.match(hands, /car\.angle/);
     assert.match(hands, /path\.offset\(car\.s,\s*entry\.lane\)\.y/);
+    assert.match(hands, /canvasRotateLocal\(/);
     assert.equal(/train\.elev/.test(hands), false);
+  });
+
+  it('hand tips sit below the rail with the car at the inverted crest', () => {
+    // Owner: canvasRotateLocal — same map as ctx.rotate(angle) used by drawPathTrain.
+    assert.equal(typeof roller.canvasRotateLocal, 'function');
+    const cases = [
+      { name: 'upright', angle: 0, tipYSign: -1 },
+      { name: 'inverted', angle: Math.PI, tipYSign: 1 },
+      { name: 'near-inverted', angle: Math.PI * 0.95, tipYSign: 1 },
+    ];
+    for (const c of cases) {
+      const tip = roller.canvasRotateLocal(-10, -34, c.angle);
+      assert.ok(
+        tip.y * c.tipYSign > 0,
+        `${c.name}: tip.y=${tip.y} should be on the ${c.tipYSign < 0 ? 'above' : 'below'}-rail side`
+      );
+    }
+    const inv = roller.canvasRotateLocal(-10, -34, Math.PI);
+    approxEqual(inv.x, 10);
+    approxEqual(inv.y, 34);
   });
 
   it('path hazard fx spawn/draw screen x matches the path train pivot', () => {
