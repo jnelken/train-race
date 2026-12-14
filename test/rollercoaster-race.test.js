@@ -519,35 +519,76 @@ describe('rollercoaster wiring', () => {
       `rotated crest particle should stay within half a car of the pivot (dx=${dx})`
     );
 
-    // Table-driven canvas-transform policy (owner: updateFx spawn + drawHazardFx).
-    // Local (lx,-h) under ctx.rotate(angle) → world (lx·cos, −lx·sin) with h applied at draw.
+    // Table-driven angles through the real owners (updateFx spawn + drawHazardFx).
+    // Loco-only so each particle's pivot is train.worldX / train.s (carts sit elsewhere on
+    // the path). Not a mirrored local formula that would stay green if production broke.
+    const savedPlayerCarts = gm.train.carts;
+    const savedOppCarts = gm.opponent.carts;
+    gm.train.carts = [];
+    gm.opponent.carts = [];
     const cases = [
-      { name: 'flat', angle: 0, lx: 40, h: 5 },
-      { name: 'climb', angle: -Math.PI / 2, lx: 40, h: 5 },
-      { name: 'inverted', angle: Math.PI, lx: 40, h: 5 },
-      { name: 'descent', angle: Math.PI / 2, lx: -30, h: 8 },
+      { name: 'flat', angle: 0 },
+      { name: 'climb', angle: -Math.PI / 2 },
+      { name: 'inverted', angle: Math.PI },
+      { name: 'descent', angle: Math.PI / 2 },
     ];
-    for (const c of cases) {
-      const cos = Math.cos(c.angle);
-      const sin = Math.sin(c.angle);
-      const centerX = 1000;
-      const railY = 200;
-      const px = centerX + c.lx * cos;
-      const py = railY - c.lx * sin;
-      const cameraX = 1000;
-      const W = 800;
-      const pathSx = (x) => x - cameraX + W / 2;
-      const pathSy = (y) => 280 - y;
-      const sx = pathSx(px) + c.h * sin;
-      const sy = pathSy(py) - c.h * cos;
-      // Pivot at center with same h lift should be within |lx| of the particle in canvas space.
-      const pivotSx = pathSx(centerX) + c.h * sin;
-      const pivotSy = pathSy(railY) - c.h * cos;
-      const dist = Math.hypot(sx - pivotSx, sy - pivotSy);
-      assert.ok(
-        Math.abs(dist - Math.abs(c.lx)) < 1e-9,
-        `${c.name}: particle-to-pivot dist ${dist} should equal |lx|=${Math.abs(c.lx)}`
-      );
+    try {
+      for (const c of cases) {
+        gm.train.angle = c.angle;
+        gm.opponent.angle = c.angle;
+        gm.fxList = [];
+        Math.random = () => 0;
+        try {
+          gm.updateFx(1 / 60);
+        } finally {
+          Math.random = realRandom;
+        }
+        assert.ok(gm.fxList.length > 0, `${c.name}: updateFx must spawn`);
+        const pivotX = gm.train.worldX;
+        const pivotRail = gm.path.offset(gm.train.s, lanes.player).y;
+        const cos = Math.cos(c.angle);
+        const sin = Math.sin(c.angle);
+        for (const p of gm.fxList.filter((q) => q.who === 'player')) {
+          assert.ok(Math.abs((p.angle || 0) - c.angle) < 1e-12, `${c.name}: particle angle`);
+          assert.ok(p.h > 0, `${c.name}: spawn must keep h`);
+          const pdx = p.x - pivotX;
+          const pdy = p.railY - pivotRail;
+          // Inverse of spawn: (dx, dy) = (lx·cos, −lx·sin) → lx along car, 0 along normal.
+          const lx = pdx * cos - pdy * sin;
+          const normal = pdx * sin + pdy * cos;
+          assert.ok(
+            Math.abs(lx) <= 160 / 2 + 1e-6,
+            `${c.name}: recovered |lx|=${Math.abs(lx)} must stay within the car`
+          );
+          assert.ok(
+            Math.abs(normal) < 1e-6,
+            `${c.name}: spawn offset must lie on the car tangent (normal=${normal})`
+          );
+        }
+        drawn.length = 0;
+        gm.drawHazardFx(makeCtx(), 'player');
+        assert.ok(drawn.length > 0, `${c.name}: drawHazardFx must render`);
+        for (const d of drawn) {
+          const a = d.angle || 0;
+          // Car-relative screen pose: pivot + rotated (lx, 0) then + h along canvas normal.
+          const pdx = d.worldX - pivotX;
+          const pdy = d.railY - pivotRail;
+          const lx = pdx * Math.cos(a) - pdy * Math.sin(a);
+          const expectedSx = gm.pathWorldToScreenX(pivotX) + lx * Math.cos(a) + d.h * Math.sin(a);
+          const expectedSy = gm.pathDrawY(pivotRail) + lx * Math.sin(a) - d.h * Math.cos(a);
+          assert.ok(
+            Math.abs(d.x - expectedSx) < 1e-6,
+            `${c.name}: drawn sx ${d.x} != car-relative ${expectedSx}`
+          );
+          assert.ok(
+            Math.abs(d.y - expectedSy) < 1e-6,
+            `${c.name}: drawn sy ${d.y} != car-relative ${expectedSy}`
+          );
+        }
+      }
+    } finally {
+      gm.train.carts = savedPlayerCarts;
+      gm.opponent.carts = savedOppCarts;
     }
   });
 
