@@ -1031,7 +1031,16 @@ class TrainGame {
                 if (Math.random() >= chance) continue;
                 for (let j = 0; j < (sp.n || 1); j++) {
                     const body = sp.at === 'body';
-                    const left = cx - TRAIN_WIDTH;   // cx is the car's nose; its drawn left edge is a car length back
+                    // Elevation: worldX is the loco left edge and eachCar cx is nose-ish
+                    // (left = cx - TRAIN_WIDTH). Path: worldX/centerX are lane centers, so
+                    // the drawn left edge is center - TRAIN_WIDTH/2.
+                    const pathCenters = this.usesPath();
+                    const centerX = pathCenters
+                        ? (part === 0 ? train.worldX : (cart && cart.centerX))
+                        : null;
+                    const left = pathCenters && Number.isFinite(centerX)
+                        ? centerX - TRAIN_WIDTH / 2
+                        : cx - TRAIN_WIDTH;
                     const px = body
                         ? left + TRAIN_RIG.bodyX[0] + Math.random() * (TRAIN_RIG.bodyX[1] - TRAIN_RIG.bodyX[0])
                         : left + TRAIN_RIG.wheelX[Math.floor(Math.random() * TRAIN_RIG.wheelX.length)];
@@ -1064,7 +1073,9 @@ class TrainGame {
             if (p.who !== who) continue;
             const render = ThemeKit.fx[p.kind];
             if (!render) continue;
-            const sx = ThemeKit.sx(this, p.x);
+            // Path trains pivot with pathWorldToScreenX; use the same owner for particle x
+            // (equals ThemeKit.sx for the same world x, but keeps one path-mode entry point).
+            const sx = pathMode ? this.pathWorldToScreenX(p.x) : ThemeKit.sx(this, p.x);
             if (sx < -40 || sx > W + 40) continue;
             const sy = pathMode && p.railY != null
                 ? this.pathDrawY(p.railY) - p.h

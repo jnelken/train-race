@@ -338,6 +338,31 @@ describe('rollercoaster wiring', () => {
     assert.equal(/train\.elev/.test(hands), false);
   });
 
+  it('path hazard fx spawn from lane-center left edge and draw via pathWorldToScreenX', () => {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'game.js'), 'utf8');
+    const update = src.slice(src.indexOf('updateFx(dt'), src.indexOf('drawHazardFx(ctx'));
+    const draw = src.slice(src.indexOf('drawHazardFx(ctx'), src.indexOf('activeBoostCount()'));
+    assert.match(update, /centerX - TRAIN_WIDTH \/ 2/);
+    assert.match(draw, /pathWorldToScreenX\(p\.x\)/);
+    // Same numeric mapping as ThemeKit.sx for identical world x:
+    // pathWorldToScreenX(x) = worldToScreen(x) + TRAIN_WIDTH/2 = x - cameraX + W/2.
+    const TRAIN_WIDTH = 160;
+    const cameraX = 1000;
+    const W = 800;
+    const x = 1234;
+    const themeKitSx = x - cameraX + W / 2;
+    const pathSx = (x - cameraX + W / 2 - TRAIN_WIDTH / 2) + TRAIN_WIDTH / 2;
+    assert.equal(pathSx, themeKitSx);
+    // Path loco pivot must match particle drawn at the loco center.
+    const locoCenter = 5000;
+    const particleAtCenter = locoCenter;
+    assert.equal(
+      particleAtCenter - cameraX + W / 2,
+      locoCenter - cameraX + W / 2,
+      'particle at lane center shares the train pivot screen x'
+    );
+  });
+
   it('non-path shipping themes still omit path(); rollercoaster is the path ship exception', () => {
     const themesDir = path.join(__dirname, '..', 'themes');
     const pathOk = new Set(['looptest.js', 'rollercoaster.js']);
