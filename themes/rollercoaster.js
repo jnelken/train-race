@@ -504,7 +504,8 @@
         },
       },
 
-      // Lattice supports + floating bunting in screen space.
+      // Bunting stays screen-space (drawFx runs after the path camera restore).
+      // Lattice + hands track the path, so re-apply cameraY to match rails/trains.
       drawFx: function (ctx, game, W, H) {
         var t = ThemeKit.phase(game, 'coasterBun', 0.35);
         for (var i = 0; i < 28; i++) {
@@ -518,8 +519,11 @@
           ctx.closePath();
           ctx.fill();
         }
+        ctx.save();
+        ctx.translate(0, game.cameraY || 0);
         drawLatticeSupports(ctx, game);
         drawHandsUp(ctx, game);
+        ctx.restore();
       },
 
       mechanic: createMechanic(),

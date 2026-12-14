@@ -1007,10 +1007,15 @@ class TrainGame {
         const t = this.gameState.time;
         const reach = this.canvas.width / 2 + 200;
         const R = (a, d) => (a === undefined ? d : Array.isArray(a) ? a[0] + Math.random() * (a[1] - a[0]) : a);
-        ThemeKit.eachCar(this, (who, train, part, cx) => {
+                ThemeKit.eachCar(this, (who, train, part, cx) => {
             if (Math.abs(cx - this.cameraX) > reach) return;
             const k = mech.speedMult ? mech.speedMult(this.mechState, cx, t, this, who) : 1;
             const speed = Math.min(Math.max(train.vx, 0) / 4, 1.2);
+            // Path mode: world x is multi-valued; freeze the car's rail world-y at spawn.
+            const cart = part > 0 ? train.carts[part - 1] : null;
+            const railY = this.usesPath()
+                ? (cart && Number.isFinite(cart.elev) ? cart.elev : (train.elev || 0))
+                : null;
             for (const sp of specs) {
                 let power = 0;
                 if (sp.trigger === 'ambient') power = 1;
@@ -1029,7 +1034,7 @@ class TrainGame {
                         : R(sp.y, 4);
                     const inherit = typeof sp.inherit === 'function' ? sp.inherit(k) : (sp.inherit ?? 1);
                     list.push({
-                        kind: sp.kind, who, x: px, h,
+                        kind: sp.kind, who, x: px, h, railY,
                         vx: train.vx * this.speedScale() * inherit + R(sp.vx, 0), vy: R(sp.vy, 2), g: sp.g ?? 0.25,
                         age: 0, life: R(sp.life, 0.8), r: R(sp.r, 3), seed: Math.random() * 1000,
                         land: sp.land || 'die', style: sp.style || {},
@@ -1040,19 +1045,26 @@ class TrainGame {
     }
 
     // Draw one train's hazard particles (called right after that train so the lanes layer).
+    // Invariant (hazard fx rail height): every particle is placed relative to its train's rail
+    // contact — path mode uses the frozen railY from spawn + pathDrawY; elevation mode uses
+    // TRACK_* - getElevation(x). Do not reintroduce getElevation alone for path themes.
     drawHazardFx(ctx, who) {
         const list = this.fxList;
         if (!list || !list.length) return;
         const base = who === 'opponent' ? TRACK_BACK : TRACK_FRONT;
         const W = this.canvas.width;
+        const pathMode = this.usesPath();
         for (const p of list) {
             if (p.who !== who) continue;
             const render = ThemeKit.fx[p.kind];
             if (!render) continue;
             const sx = ThemeKit.sx(this, p.x);
             if (sx < -40 || sx > W + 40) continue;
+            const sy = pathMode && p.railY != null
+                ? this.pathDrawY(p.railY) - p.h
+                : base - this.getElevation(p.x) - p.h;
             ctx.save();
-            render(ctx, p, sx, base - this.getElevation(p.x) - p.h, p.age / p.life);
+            render(ctx, p, sx, sy, p.age / p.life);
             ctx.restore();
         }
     }

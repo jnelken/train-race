@@ -313,6 +313,23 @@ describe('rollercoaster wiring', () => {
     assert.match(src, /STALL/);
   });
 
+  it('path-relative drawFx layers re-apply cameraY after the path camera restore', () => {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'themes/rollercoaster.js'), 'utf8');
+    assert.match(src, /ctx\.translate\(\s*0\s*,\s*game\.cameraY/);
+    assert.match(src, /drawLatticeSupports/);
+    assert.match(src, /drawHandsUp/);
+  });
+
+  it('game.js hazard fx use frozen railY + pathDrawY in path mode (table of owners)', () => {
+    // Invariant owner: TrainGame.updateFx / drawHazardFx — every fx particle's rail
+    // contact must come from spawn-time railY when usesPath(), not getElevation(x).
+    const src = fs.readFileSync(path.join(__dirname, '..', 'game.js'), 'utf8');
+    assert.match(src, /railY/);
+    assert.match(src, /pathDrawY\(p\.railY\)/);
+    // Elevation branch still owned by the same function.
+    assert.match(src, /base - this\.getElevation\(p\.x\) - p\.h/);
+  });
+
   it('non-path shipping themes still omit path(); rollercoaster is the path ship exception', () => {
     const themesDir = path.join(__dirname, '..', 'themes');
     const pathOk = new Set(['looptest.js', 'rollercoaster.js']);
