@@ -123,18 +123,24 @@ const LEGACY_THEME_NAMES = { sahara: 'Sahara', city: 'City Bridge', mountain: 'M
 const PENALTY_RELIEF_PER_TOKEN = 0.1;
 const PENALTY_RELIEF_MAX       = 0.6;
 
-// Original themes plus every level registered from themes/*.js.
+// Original themes plus every level registered from themes/*.js (includes devOnly).
 function allThemes() {
     return THEMES.concat(Object.keys(THEME_DEFS));
 }
 
-// `?theme=<id>` pins the level (handy for testing a specific one).
+// Random / next-level pool: skip themes marked `devOnly` (e.g. looptest).
+function playableThemes() {
+    return THEMES.concat(Object.keys(THEME_DEFS).filter((id) => !THEME_DEFS[id].devOnly));
+}
+
+// `?theme=<id>` pins the level (handy for testing a specific one, including devOnly).
 function pickTheme() {
-    const pool = allThemes();
+    const all = allThemes();
     try {
         const forced = new URLSearchParams(location.search).get('theme');
-        if (forced && pool.includes(forced)) return forced;
+        if (forced && all.includes(forced)) return forced;
     } catch (_) {}
+    const pool = playableThemes();
     return pool[Math.floor(Math.random() * pool.length)];
 }
 
