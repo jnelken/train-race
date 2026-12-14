@@ -1050,22 +1050,22 @@ class TrainGame {
                     const h = body
                         ? TRAIN_HEIGHT - (TRAIN_RIG.bodyY[0] + Math.random() * (TRAIN_RIG.bodyY[1] - TRAIN_RIG.bodyY[0]))
                         : R(sp.y, 4);
+                    // Path anchors must match drawPathTrain's canvas transform:
+                    // translate(pivot); rotate(angle); translate(-W/2,-H); local (lx,-h)
+                    // → canvas Δ = (lx·cos + h·sin, lx·sin − h·cos). World y is up, so
+                    // world Δy = −canvas Δy = −lx·sin + h·cos. Keep h for motion (never 0).
                     const lx = localX - TRAIN_WIDTH / 2; // center-relative along the car
                     const cos = Math.cos(angle);
                     const sin = Math.sin(angle);
                     const px = pathCenters && Number.isFinite(centerX)
-                        ? centerX + lx * cos - h * sin
+                        ? centerX + lx * cos
                         : left + localX;
                     const spawnRailY = pathCenters && railY != null
-                        ? railY + lx * sin + h * cos
+                        ? railY - lx * sin
                         : railY;
                     const inherit = typeof sp.inherit === 'function' ? sp.inherit(k) : (sp.inherit ?? 1);
                     list.push({
-                        kind: sp.kind, who, x: px,
-                        // Path: height is already baked into spawnRailY along the car normal.
-                        h: pathCenters ? 0 : h,
-                        railY: spawnRailY,
-                        angle,
+                        kind: sp.kind, who, x: px, h, railY: spawnRailY, angle,
                         vx: train.vx * this.speedScale() * inherit + R(sp.vx, 0), vy: R(sp.vy, 2), g: sp.g ?? 0.25,
                         age: 0, life: R(sp.life, 0.8), r: R(sp.r, 3), seed: Math.random() * 1000,
                         land: sp.land || 'die', style: sp.style || {},
@@ -1089,13 +1089,19 @@ class TrainGame {
             if (p.who !== who) continue;
             const render = ThemeKit.fx[p.kind];
             if (!render) continue;
-            // Path trains pivot with pathWorldToScreenX; use the same owner for particle x
-            // (equals ThemeKit.sx for the same world x, but keeps one path-mode entry point).
-            const sx = pathMode ? this.pathWorldToScreenX(p.x) : ThemeKit.sx(this, p.x);
+            // Path trains pivot with pathWorldToScreenX; lift h along the car normal with the
+            // same canvas rotation as drawPathTrain (Δcanvas = (h·sin, −h·cos)).
+            let sx;
+            let sy;
+            if (pathMode && p.railY != null) {
+                const a = p.angle || 0;
+                sx = this.pathWorldToScreenX(p.x) + p.h * Math.sin(a);
+                sy = this.pathDrawY(p.railY) - p.h * Math.cos(a);
+            } else {
+                sx = ThemeKit.sx(this, p.x);
+                sy = base - this.getElevation(p.x) - p.h;
+            }
             if (sx < -40 || sx > W + 40) continue;
-            const sy = pathMode && p.railY != null
-                ? this.pathDrawY(p.railY) - p.h
-                : base - this.getElevation(p.x) - p.h;
             ctx.save();
             render(ctx, p, sx, sy, p.age / p.life);
             ctx.restore();

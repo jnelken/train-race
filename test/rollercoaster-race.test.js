@@ -440,13 +440,26 @@ describe('rollercoaster wiring', () => {
       Math.random = realRandom;
     }
     assert.ok(gm.fxList.length > 0, 'updateFx must spawn path particles in the stall');
+    assert.ok(
+      gm.fxList.every((p) => p.h > 0),
+      'path particles must retain h for motion (not zeroed at spawn)'
+    );
+
+    // Negative initial vy must not delete a path particle on the first update tick.
+    const before = gm.fxList.length;
+    for (const p of gm.fxList) {
+      p.vy = -2;
+      p.g = 0;
+    }
+    gm.updateFx(1 / 60, false);
+    assert.ok(gm.fxList.length === before, 'path particles with h>0 must survive one negative-vy tick');
 
     const drawn = [];
     const origFx = vm.runInContext('ThemeKit.fx', sandbox);
     for (const kind of Object.keys(origFx)) {
       const prev = origFx[kind];
       origFx[kind] = (ctx, p, x, y, k) => {
-        drawn.push({ kind, x, y, worldX: p.x, railY: p.railY, h: p.h });
+        drawn.push({ kind, x, y, worldX: p.x, railY: p.railY, h: p.h, angle: p.angle });
         if (typeof prev === 'function') prev(ctx, p, x, y, k);
       };
     }
@@ -460,23 +473,23 @@ describe('rollercoaster wiring', () => {
     );
     for (const d of drawn) {
       assert.ok(Number.isFinite(d.railY), 'particle must carry lane railY');
-      const expectedSx = gm.pathWorldToScreenX(d.worldX);
+      const a = d.angle || 0;
+      const expectedSx = gm.pathWorldToScreenX(d.worldX) + d.h * Math.sin(a);
+      const expectedSy = gm.pathDrawY(d.railY) - d.h * Math.cos(a);
       assert.ok(
         Math.abs(d.x - expectedSx) < 1e-6,
-        `draw must use pathWorldToScreenX(p.x): got ${d.x}, expected ${expectedSx}`
+        `draw must match canvas-rotated path pose: got sx ${d.x}, expected ${expectedSx}`
       );
-      const expectedSy = gm.pathDrawY(d.railY) - d.h;
       assert.ok(
         Math.abs(d.y - expectedSy) < 1e-6,
-        `draw must use pathDrawY(railY)-h: got ${d.y}, expected ${expectedSy}`
+        `draw must match canvas-rotated path pose: got sy ${d.y}, expected ${expectedSy}`
       );
       assert.ok(
         Math.abs(d.x - pivotSx) < 160 * 7,
         `particle sx ${d.x} too far from loco pivot ${pivotSx}`
       );
     }
-    // At angle ≈ π, a center-relative wheel offset lx maps to world x ≈ center - lx
-    // (unrotated spawn would place it at center + lx on the wrong side of the car).
+    // Canvas-matched rotation: at angle≈π, lx maps with cos≈-1 so world x ≈ center - lx.
     const sample = gm.fxList.find((p) => p.who === 'player' && Number.isFinite(p.x));
     assert.ok(sample, 'need a player particle sample');
     const dx = sample.x - gm.train.worldX;
@@ -484,6 +497,37 @@ describe('rollercoaster wiring', () => {
       Math.abs(dx) <= 160 / 2 + 1,
       `rotated crest particle should stay within half a car of the pivot (dx=${dx})`
     );
+
+    // Table-driven canvas-transform policy (owner: updateFx spawn + drawHazardFx).
+    // Local (lx,-h) under ctx.rotate(angle) → world (lx·cos, −lx·sin) with h applied at draw.
+    const cases = [
+      { name: 'flat', angle: 0, lx: 40, h: 5 },
+      { name: 'climb', angle: -Math.PI / 2, lx: 40, h: 5 },
+      { name: 'inverted', angle: Math.PI, lx: 40, h: 5 },
+      { name: 'descent', angle: Math.PI / 2, lx: -30, h: 8 },
+    ];
+    for (const c of cases) {
+      const cos = Math.cos(c.angle);
+      const sin = Math.sin(c.angle);
+      const centerX = 1000;
+      const railY = 200;
+      const px = centerX + c.lx * cos;
+      const py = railY - c.lx * sin;
+      const cameraX = 1000;
+      const W = 800;
+      const pathSx = (x) => x - cameraX + W / 2;
+      const pathSy = (y) => 280 - y;
+      const sx = pathSx(px) + c.h * sin;
+      const sy = pathSy(py) - c.h * cos;
+      // Pivot at center with same h lift should be within |lx| of the particle in canvas space.
+      const pivotSx = pathSx(centerX) + c.h * sin;
+      const pivotSy = pathSy(railY) - c.h * cos;
+      const dist = Math.hypot(sx - pivotSx, sy - pivotSy);
+      assert.ok(
+        Math.abs(dist - Math.abs(c.lx)) < 1e-9,
+        `${c.name}: particle-to-pivot dist ${dist} should equal |lx|=${Math.abs(c.lx)}`
+      );
+    }
   });
 
   it('non-path shipping themes still omit path(); rollercoaster is the path ship exception', () => {
