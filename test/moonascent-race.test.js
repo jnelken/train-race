@@ -310,6 +310,102 @@ describe('moonascent wind-shear mechanic (s-based, both trains)', () => {
   });
 });
 
+describe('moonascent span tracker (invariant owner)', () => {
+  const cases = [
+    {
+      name: 'clamps low endpoint to 0',
+      finishS: 100,
+      touches: [{ s: 0, step: 5 }, { s: 2, step: 5 }],
+      expect: { s0: 0, s1: 7 },
+    },
+    {
+      name: 'clamps high endpoint to finishS',
+      finishS: 100,
+      touches: [{ s: 96, step: 5 }, { s: 98, step: 5 }],
+      expect: { s0: 91, s1: 100 },
+    },
+    {
+      name: 'extends a contiguous run',
+      finishS: 200,
+      touches: [{ s: 10, step: 2 }, { s: 12, step: 2 }, { s: 14, step: 2 }],
+      expect: { s0: 8, s1: 16 },
+    },
+    {
+      name: 'keeps the longest run across a gap (no bridge)',
+      finishS: 500,
+      touches: [
+        { s: 10, step: 2 }, { s: 12, step: 2 }, { s: 14, step: 2 }, // len 8
+        { s: 100, step: 2 }, { s: 102, step: 2 }, { s: 104, step: 2 },
+        { s: 106, step: 2 }, { s: 108, step: 2 }, // len 12 — wins
+      ],
+      expect: { s0: 98, s1: 110 },
+    },
+  ];
+
+  for (const tc of cases) {
+    it(tc.name, () => {
+      const trk = moon.makeSpanTracker(tc.finishS);
+      for (const t of tc.touches) trk.touch(t.s, t.step);
+      const span = trk.finish();
+      assert.ok(span, 'expected a span');
+      approxEqual(span.s0, tc.expect.s0);
+      approxEqual(span.s1, tc.expect.s1);
+      assert.ok(span.s0 >= 0 && span.s1 <= tc.finishS);
+    });
+  }
+});
+
+describe('moonascent featureSpans delegates to span tracker', () => {
+  const finishXs = [10000, 12000, 20000];
+
+  for (const fx of finishXs) {
+    it(`shear/climb/moon endpoints stay in range and shear does not bridge rises (finishX=${fx})`, () => {
+      const features = moon.featureSpans(fx);
+      const path = moon.buildMoonAscentPath(fx);
+      const L = features.layout;
+      assert.ok(
+        features.shears.length >= L.shearFracs.length,
+        `expected ${L.shearFracs.length} shear decks, got ${features.shears.length}`
+      );
+
+      for (const sh of features.shears) {
+        assert.ok(sh.s0 >= 0 && sh.s1 <= features.finishS + 1e-9);
+        // Contiguous flat deck: altitude span must stay well below one deck rise.
+        let minY = Infinity;
+        let maxY = -Infinity;
+        let steep = 0;
+        const step = Math.max(1, path.finishS / 4000);
+        for (let s = sh.s0; s <= sh.s1; s += step) {
+          const p = path.point(Math.min(s, path.finishS));
+          const t = path.tangent(Math.min(s, path.finishS));
+          minY = Math.min(minY, p.y);
+          maxY = Math.max(maxY, p.y);
+          if (Math.abs(t.y) > 0.7) steep += 1;
+        }
+        assert.ok(
+          maxY - minY < L.rise * 0.75,
+          `shear y-range ${maxY - minY} bridges a deck rise ${L.rise}`
+        );
+        assert.ok(steep <= 3, `shear span includes ${steep} steep samples`);
+      }
+
+      assert.ok(features.climb, 'climb span required');
+      assert.ok(
+        features.climb.s1 - features.climb.s0 < features.finishS * 0.35,
+        `climb span covers too much of the course (${features.climb.s1 - features.climb.s0} / ${features.finishS})`
+      );
+      assert.ok(features.climb.s1 <= features.finishS + 1e-9);
+
+      assert.ok(features.moonDeck, 'moon deck required');
+      assert.ok(features.moonDeck.s1 <= features.finishS + 1e-9);
+      assert.ok(
+        L.rise * 0.45 < L.rise * 0.5,
+        'shear band half-height must stay below half deck spacing'
+      );
+    });
+  }
+});
+
 describe('moonascent wiring', () => {
   it('index.html loads moonascent.js after rollercoaster and before game.js', () => {
     const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');

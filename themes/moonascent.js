@@ -190,70 +190,116 @@
   }
 
   /**
+   * Invariant owner for feature-span endpoints: every write clamps to [0, finishS]
+   * and only extends a contiguous run (gap → start a new run; keep the longest).
+   * Prevents first-to-last accumulation from applying a speed side-effect across
+   * intervening track (e.g. bridging two shear decks through a rise).
+   */
+  function makeSpanTracker(finishS) {
+    assertFinite('finishS', finishS);
+    return {
+      finishS: finishS,
+      current: null,
+      best: null,
+      touch: function (s, step) {
+        assertFinite('s', s);
+        assertFinite('step', step);
+        var s0 = Math.max(0, Math.min(this.finishS, s - step));
+        var s1 = Math.max(0, Math.min(this.finishS, s + step));
+        if (!this.current) {
+          this.current = { s0: s0, s1: s1 };
+          return;
+        }
+        // Contiguous if the new sample overlaps / abuts the open run.
+        if (s0 <= this.current.s1 + step * 0.5) {
+          this.current.s0 = Math.min(this.current.s0, s0);
+          this.current.s1 = Math.max(this.current.s1, s1);
+          return;
+        }
+        this._retire();
+        this.current = { s0: s0, s1: s1 };
+      },
+      _retire: function () {
+        if (!this.current) return;
+        if (
+          !this.best ||
+          this.current.s1 - this.current.s0 > this.best.s1 - this.best.s0
+        ) {
+          this.best = this.current;
+        }
+        this.current = null;
+      },
+      finish: function () {
+        this._retire();
+        return this.best;
+      },
+    };
+  }
+
+  /**
    * Intentional feature s-ranges for tests + mechanic.
    * Shear bands: mid-climb decks; thin air: near lunar approach; pad/strato/moon by altitude.
+   * Half-height of a shear band stays strictly below half a deck rise so two decks
+   * cannot match one band.
    */
   function featureSpans(finishX) {
     var L = courseLayout(finishX);
     var path = buildMoonAscentPath(finishX);
-    var step = Math.max(1, path.finishS / 5000);
-    var shears = [];
-    var thin = null;
-    var pad = null;
-    var strato = null;
-    var moon = null;
-    var climb = null;
+    var finishS = path.finishS;
+    var step = Math.max(1, finishS / 5000);
+    // Strictly below half a deck rise so two decks cannot share one band.
+    var shearBand = L.rise * 0.45;
 
+    var shearTrackers = [];
+    var shearDeckYs = [];
     for (var si = 0; si < L.shearFracs.length; si++) {
-      shears.push(null);
+      shearTrackers.push(makeSpanTracker(finishS));
+      // Snap each shear frac onto the nearest travel deck so the band always hits one deck.
+      var targetY = L.moonY * L.shearFracs[si];
+      var deckIdx = Math.max(1, Math.min(L.decks - 1, Math.round(targetY / L.rise)));
+      shearDeckYs.push(deckIdx * L.rise);
     }
+    var thinTrk = makeSpanTracker(finishS);
+    var padTrk = makeSpanTracker(finishS);
+    var stratoTrk = makeSpanTracker(finishS);
+    var moonTrk = makeSpanTracker(finishS);
+    var climbTrk = makeSpanTracker(finishS);
 
-    for (var s = 0; s <= path.finishS; s += step) {
+    for (var s = 0; s <= finishS; s += step) {
       var p = path.point(s);
       var t = path.tangent(s);
 
-      if (p.y < 25 && p.x < L.padLen + 40) {
-        if (!pad) pad = { s0: Math.max(0, s - step), s1: s + step };
-        else pad.s1 = s + step;
-      }
-      if (p.y > L.strato - 40 && p.y < L.space + 20) {
-        if (!strato) strato = { s0: Math.max(0, s - step), s1: s + step };
-        else strato.s1 = s + step;
-      }
-      if (p.y > L.moonY - 30) {
-        if (!moon) moon = { s0: Math.max(0, s - step), s1: s + step };
-        else moon.s1 = s + step;
-      }
-      // Sustained climb: steep +y tangent on a deck rise.
-      if (t.y > 0.55 && p.y > 40 && p.y < L.moonY - 40) {
-        if (!climb) climb = { s0: Math.max(0, s - step), s1: s + step };
-        else climb.s1 = s + step;
-      }
+      if (p.y < 25 && p.x < L.padLen + 40) padTrk.touch(s, step);
+      if (p.y > L.strato - 40 && p.y < L.space + 20) stratoTrk.touch(s, step);
+      if (p.y > L.moonY - 30) moonTrk.touch(s, step);
+      // Sustained climb: steep +y tangent on a deck rise (longest contiguous rise).
+      if (t.y > 0.55 && p.y > 40 && p.y < L.moonY - 40) climbTrk.touch(s, step);
 
-      for (var i = 0; i < L.shearFracs.length; i++) {
-        var cy = L.moonY * L.shearFracs[i];
-        var band = L.rise * 0.55;
-        if (p.y > cy - band && p.y < cy + band && Math.abs(t.y) < 0.55) {
-          if (!shears[i]) shears[i] = { s0: Math.max(0, s - step), s1: s + step };
-          else shears[i].s1 = s + step;
+      for (var i = 0; i < shearDeckYs.length; i++) {
+        var deckY = shearDeckYs[i];
+        if (p.y > deckY - shearBand && p.y < deckY + shearBand && Math.abs(t.y) < 0.55) {
+          shearTrackers[i].touch(s, step);
         }
       }
 
       var thinY = L.moonY * L.thinAirFrac;
-      if (p.y > thinY && p.y < L.moonY - 10) {
-        if (!thin) thin = { s0: Math.max(0, s - step), s1: s + step };
-        else thin.s1 = s + step;
-      }
+      if (p.y > thinY && p.y < L.moonY - 10) thinTrk.touch(s, step);
+    }
+
+    var shears = [];
+    for (var sj = 0; sj < shearTrackers.length; sj++) {
+      var sh = shearTrackers[sj].finish();
+      if (sh) shears.push(sh);
     }
 
     return {
-      shears: shears.filter(Boolean),
-      thinAir: thin,
-      launchPad: pad,
-      stratosphere: strato,
-      moonDeck: moon,
-      climb: climb,
-      finishS: path.finishS,
+      shears: shears,
+      thinAir: thinTrk.finish(),
+      launchPad: padTrk.finish(),
+      stratosphere: stratoTrk.finish(),
+      moonDeck: moonTrk.finish(),
+      climb: climbTrk.finish(),
+      finishS: finishS,
       layout: L,
       maxY: L.moonY,
     };
@@ -566,6 +612,7 @@
     featureSpans: featureSpans,
     courseLayout: courseLayout,
     createMechanic: createMechanic,
+    makeSpanTracker: makeSpanTracker,
   };
 
   if (typeof module === 'object' && module.exports) {
@@ -849,7 +896,8 @@
     if (!path || !state || !state.moonDeck) return;
     if (typeof game.pathWorldToScreenX !== 'function') return;
     var moon = state.moonDeck;
-    var p = path.point(moon.s1);
+    // Span tracker clamps s1; still clamp at the draw site if finishS moved.
+    var p = path.point(Math.min(moon.s1, path.finishS));
     var sx = game.pathWorldToScreenX(p.x) + 40;
     var sy = game.pathDrawY(p.y);
     if (sx < -40 || sx > game.canvas.width + 40) return;
