@@ -28,6 +28,7 @@ Legacy levels live in `game.js`: Sahara, City, Mountain, Candy. Every other leve
 | `thunder` | Thunder Prairie | Wind gusts, rain, gentler bends |
 | `warp` | Warp Lane | 2x speed, 2x course length, no hills |
 | `candy2` | Sugar Hills | Syrup pools that slow trains, on the shared hill generator |
+| `rollercoaster` | Roller Coaster | Path coaster: lift, loop, stacked back-track; stall zone at the crest |
 | `looptest` | Loop Test *(dev-only)* | Path foundation check: vertical loop + stacked back-track. Not in the random pool — open with `?theme=looptest` |
 
 To add a level, copy a small file in `themes/` and add its script tag to `index.html` after `themes/registry.js` and before `game.js`. The full definition (sky, ground, layers, `drawFx`, `mechanic`) is documented at the top of [`themes/registry.js`](themes/registry.js), along with `ThemeKit`, the helper set levels share. Mark `devOnly: true` to keep a level out of the random pool while still allowing `?theme=<id>`.
@@ -56,7 +57,10 @@ Each train is a locomotive plus five cars (six total, 960 px). `TRAIN_RIG` in `s
 
 A theme can supply `path(finishX)` instead of `terrain`, which moves trains by arc length along a spline. The helpers are `track-path.js`, `track-motion.js`, `path-stations.js`, `path-minimap.js`, `path-race-state.js` and `path-render.js`, with tests in `test/`.
 
-Shipping elevation levels are unchanged. The only path level today is the **Loop Test** (`looptest`): a vertical loop (inverted crest) plus a stacked back-tracking section. It is marked `devOnly`, so normal play never picks it; open it with `?theme=looptest`. Headless win/lose coverage lives in `test/looptest-race.test.js`.
+Shipping elevation levels are unchanged. Path levels:
+
+- **Roller Coaster** (`rollercoaster`) — playable fairground coaster with a lift hill, vertical loop, stacked back-track, and a telegraphed crest stall hazard. Headless coverage in `test/rollercoaster-race.test.js`; validate with `node smoke.js themes/rollercoaster.js`.
+- **Loop Test** (`looptest`) — foundation check (loop + back-track). Marked `devOnly`, so normal play never picks it; open with `?theme=looptest`. Headless win/lose coverage in `test/looptest-race.test.js`.
 
 ## Tech stack
 

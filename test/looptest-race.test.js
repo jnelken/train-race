@@ -296,12 +296,15 @@ describe('looptest wiring and non-path regression', () => {
 
   it('shipping theme files do not define path() (non-path branch preserved)', () => {
     const themesDir = path.join(__dirname, '..', 'themes');
+    // Path shipping exception: rollercoaster.js (DEV-351). looptest stays dev-only.
+    const pathOk = new Set(['looptest.js', 'rollercoaster.js']);
     const shipping = fs.readdirSync(themesDir).filter((f) =>
-      f.endsWith('.js') && f !== 'registry.js' && f !== 'looptest.js'
+      f.endsWith('.js') && f !== 'registry.js'
     );
     assert.ok(shipping.length >= 8, 'expected existing themes present');
     for (const file of shipping) {
       const src = fs.readFileSync(path.join(themesDir, file), 'utf8');
+      if (pathOk.has(file)) continue;
       assert.equal(/\bpath\s*\(/.test(src), false, `${file} must not define path()`);
       assert.equal(/devOnly\s*:\s*true/.test(src), false, `${file} must not be devOnly`);
     }

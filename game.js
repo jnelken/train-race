@@ -1007,10 +1007,21 @@ class TrainGame {
         const t = this.gameState.time;
         const reach = this.canvas.width / 2 + 200;
         const R = (a, d) => (a === undefined ? d : Array.isArray(a) ? a[0] + Math.random() * (a[1] - a[0]) : a);
-        ThemeKit.eachCar(this, (who, train, part, cx) => {
+                ThemeKit.eachCar(this, (who, train, part, cx) => {
             if (Math.abs(cx - this.cameraX) > reach) return;
             const k = mech.speedMult ? mech.speedMult(this.mechState, cx, t, this, who) : 1;
             const speed = Math.min(Math.max(train.vx, 0) / 4, 1.2);
+            // Path mode: elev stores centerline y; rails/trains draw at lane offset y.
+            // Freeze the lane rail height for this car at spawn (not elev / getElevation).
+            const cart = part > 0 ? train.carts[part - 1] : null;
+            let railY = null;
+            if (this.usesPath() && this.path && this.pathLanes) {
+                const lane = who === 'opponent' ? this.pathLanes.rival : this.pathLanes.player;
+                const s = part === 0 ? train.s : (cart && cart.s);
+                if (Number.isFinite(s) && typeof this.path.offset === 'function') {
+                    railY = this.path.offset(s, lane).y;
+                }
+            }
             for (const sp of specs) {
                 let power = 0;
                 if (sp.trigger === 'ambient') power = 1;
@@ -1020,17 +1031,53 @@ class TrainGame {
                 if (Math.random() >= chance) continue;
                 for (let j = 0; j < (sp.n || 1); j++) {
                     const body = sp.at === 'body';
-                    const left = cx - TRAIN_WIDTH;   // cx is the car's nose; its drawn left edge is a car length back
-                    const px = body
-                        ? left + TRAIN_RIG.bodyX[0] + Math.random() * (TRAIN_RIG.bodyX[1] - TRAIN_RIG.bodyX[0])
-                        : left + TRAIN_RIG.wheelX[Math.floor(Math.random() * TRAIN_RIG.wheelX.length)];
+                    // Elevation: worldX is the loco left edge and eachCar cx is nose-ish
+                    // (left = cx - TRAIN_WIDTH). Path: worldX/centerX are lane centers;
+                    // rotate local anchors by the car angle so inverted crest sparks stay on wheels.
+                    const pathCenters = this.usesPath();
+                    const centerX = pathCenters
+                        ? (part === 0 ? train.worldX : (cart && cart.centerX))
+                        : null;
+                    const angle = pathCenters
+                        ? (part === 0 ? (train.angle || 0) : ((cart && cart.angle) || 0))
+                        : 0;
+                    const left = pathCenters && Number.isFinite(centerX)
+                        ? centerX - TRAIN_WIDTH / 2
+                        : cx - TRAIN_WIDTH;
+                    const localX = body
+                        ? TRAIN_RIG.bodyX[0] + Math.random() * (TRAIN_RIG.bodyX[1] - TRAIN_RIG.bodyX[0])
+                        : TRAIN_RIG.wheelX[Math.floor(Math.random() * TRAIN_RIG.wheelX.length)];
                     const h = body
                         ? TRAIN_HEIGHT - (TRAIN_RIG.bodyY[0] + Math.random() * (TRAIN_RIG.bodyY[1] - TRAIN_RIG.bodyY[0]))
                         : R(sp.y, 4);
+                    // Path anchors must match drawPathTrain's canvas transform:
+                    // translate(pivot); rotate(angle); translate(-W/2,-H); local (lx,-h)
+                    // → canvas Δ = (lx·cos + h·sin, lx·sin − h·cos). World y is up, so
+                    // world Δy = −canvas Δy = −lx·sin + h·cos. Keep h for motion (never 0).
+                    const lx = localX - TRAIN_WIDTH / 2; // center-relative along the car
+                    const cos = Math.cos(angle);
+                    const sin = Math.sin(angle);
+                    const px = pathCenters && Number.isFinite(centerX)
+                        ? centerX + lx * cos
+                        : left + localX;
+                    const spawnRailY = pathCenters && railY != null
+                        ? railY - lx * sin
+                        : railY;
                     const inherit = typeof sp.inherit === 'function' ? sp.inherit(k) : (sp.inherit ?? 1);
+                    // Path world-x can run left (loop / back-track). train.vx is forward
+                    // arc speed, so inherit + car-relative spray must ride the tangent's dx.
+                    let tanX = 1;
+                    if (pathCenters && this.path && typeof this.path.tangent === 'function') {
+                        const sCar = part === 0 ? train.s : (cart && cart.s);
+                        if (Number.isFinite(sCar)) {
+                            const tan = this.path.tangent(sCar);
+                            if (tan && Number.isFinite(tan.x)) tanX = tan.x;
+                        }
+                    }
+                    const along = train.vx * this.speedScale() * inherit + R(sp.vx, 0);
                     list.push({
-                        kind: sp.kind, who, x: px, h,
-                        vx: train.vx * this.speedScale() * inherit + R(sp.vx, 0), vy: R(sp.vy, 2), g: sp.g ?? 0.25,
+                        kind: sp.kind, who, x: px, h, railY: spawnRailY, angle,
+                        vx: along * tanX, vy: R(sp.vy, 2), g: sp.g ?? 0.25,
                         age: 0, life: R(sp.life, 0.8), r: R(sp.r, 3), seed: Math.random() * 1000,
                         land: sp.land || 'die', style: sp.style || {},
                     });
@@ -1040,19 +1087,34 @@ class TrainGame {
     }
 
     // Draw one train's hazard particles (called right after that train so the lanes layer).
+    // Invariant (hazard fx rail height): every particle is placed relative to its train's rail
+    // contact — path mode uses the frozen railY from spawn + pathDrawY; elevation mode uses
+    // TRACK_* - getElevation(x). Do not reintroduce getElevation alone for path themes.
     drawHazardFx(ctx, who) {
         const list = this.fxList;
         if (!list || !list.length) return;
         const base = who === 'opponent' ? TRACK_BACK : TRACK_FRONT;
         const W = this.canvas.width;
+        const pathMode = this.usesPath();
         for (const p of list) {
             if (p.who !== who) continue;
             const render = ThemeKit.fx[p.kind];
             if (!render) continue;
-            const sx = ThemeKit.sx(this, p.x);
+            // Path trains pivot with pathWorldToScreenX; lift h along the car normal with the
+            // same canvas rotation as drawPathTrain (Δcanvas = (h·sin, −h·cos)).
+            let sx;
+            let sy;
+            if (pathMode && p.railY != null) {
+                const a = p.angle || 0;
+                sx = this.pathWorldToScreenX(p.x) + p.h * Math.sin(a);
+                sy = this.pathDrawY(p.railY) - p.h * Math.cos(a);
+            } else {
+                sx = ThemeKit.sx(this, p.x);
+                sy = base - this.getElevation(p.x) - p.h;
+            }
             if (sx < -40 || sx > W + 40) continue;
             ctx.save();
-            render(ctx, p, sx, base - this.getElevation(p.x) - p.h, p.age / p.life);
+            render(ctx, p, sx, sy, p.age / p.life);
             ctx.restore();
         }
     }
