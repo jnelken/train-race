@@ -10,54 +10,180 @@
     }
   }
 
-  /**
-   * Control points for the loop + back-tracking course.
-   * finishX scales the horizontal span so race length matches other levels;
-   * vertical features keep readable absolute sizes.
-   */
-  function buildLoopTestPoints(finishX) {
+  /** Push flat samples from x0→x1 at step (inclusive end; skips start if it matches last pt). */
+  function pushFlatX(pts, x0, x1, y, step) {
+    var last = pts.length ? pts[pts.length - 1] : null;
+    var start = x0;
+    if (last && Math.abs(last.x - x0) < 1e-9 && Math.abs(last.y - y) < 1e-9) {
+      start = x0 + (x1 >= x0 ? step : -step);
+    }
+    if (x1 >= x0) {
+      for (var x = start; x < x1; x += step) pts.push({ x: x, y: y });
+      pts.push({ x: x1, y: y });
+    } else {
+      for (var x2 = start; x2 > x1; x2 -= step) pts.push({ x: x2, y: y });
+      pts.push({ x: x1, y: y });
+    }
+  }
+
+  /** Push a vertical segment at fixed x (inclusive end). */
+  function pushFlatY(pts, x, y0, y1, step) {
+    var last = pts.length ? pts[pts.length - 1] : null;
+    var start = y0;
+    if (last && Math.abs(last.x - x) < 1e-9 && Math.abs(last.y - y0) < 1e-9) {
+      start = y0 + (y1 >= y0 ? step : -step);
+    }
+    if (y1 >= y0) {
+      for (var y = start; y < y1; y += step) pts.push({ x: x, y: y });
+      pts.push({ x: x, y: y1 });
+    } else {
+      for (var y2 = start; y2 > y1; y2 -= step) pts.push({ x: x, y: y2 });
+      pts.push({ x: x, y: y1 });
+    }
+  }
+
+  /** Quarter/arc samples from angle a0→a1 (radians), inclusive of end. */
+  function pushArc(pts, cx, cy, r, a0, a1, step) {
+    var arcLen = Math.abs(a1 - a0) * r;
+    var n = Math.max(2, Math.ceil(arcLen / step));
+    for (var i = 1; i <= n; i++) {
+      var a = a0 + (a1 - a0) * (i / n);
+      pts.push({ x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) });
+    }
+  }
+
+  function courseLayout(finishX) {
     assertFinite('finishX', finishX);
     if (finishX <= 0) throw new Error('finishX must be positive');
-
-    // Keep the interesting features readable even on short courses.
     var span = Math.max(finishX, 2400);
     var R = Math.min(140, span * 0.06);
     var stackH = Math.min(110, R * 0.85);
-
-    var x0 = 0;
+    var fillet = Math.min(28, stackH * 0.35);
+    var N = 64;
+    var step = Math.max(8, (2 * Math.PI * R) / N);
     var loopCx = span * 0.22;
     var afterLoop = loopCx + R + span * 0.06;
     var stackX1 = afterLoop + span * 0.12;
     var stackX0 = afterLoop + span * 0.02;
     var afterStack = stackX1 + span * 0.08;
-    var xEnd = span;
+    return {
+      span: span,
+      R: R,
+      stackH: stackH,
+      fillet: fillet,
+      N: N,
+      step: step,
+      loopCx: loopCx,
+      afterLoop: afterLoop,
+      stackX0: stackX0,
+      stackX1: stackX1,
+      afterStack: afterStack,
+      xEnd: span,
+    };
+  }
 
+  /**
+   * Dense polyline samples for the loop + back-tracking course.
+   *
+   * Uses createPolylinePath (not Catmull-Rom): sparse spline controls at the loop
+   * entry/exit overshot into ~180° tangent cusps. Filleted stack corners keep
+   * per-px turns bounded while preserving the self-crossing loop and back-track.
+   */
+  function buildLoopTestPoints(finishX) {
+    var L = courseLayout(finishX);
     var pts = [];
-    // Flat approach into the loop.
-    pts.push({ x: x0, y: 0 });
-    pts.push({ x: loopCx - R, y: 0 });
+    var step = L.step;
+    var arcStep = Math.min(step, 4); // denser fillets → smaller polyline vertex turns
+    var r = L.fillet;
 
-    // Vertical loop (CCW from bottom): crest is inverted; path crosses itself in x.
-    var N = 48;
-    for (var i = 0; i <= N; i++) {
-      var a = -Math.PI / 2 + (2 * Math.PI * i) / N;
+    // Flat approach into the loop bottom.
+    pushFlatX(pts, 0, L.loopCx, 0, step);
+
+    // Vertical loop (CCW from bottom): crest inverted; path crosses itself in x.
+    for (var i = 1; i <= L.N; i++) {
+      var a = -Math.PI / 2 + (2 * Math.PI * i) / L.N;
       pts.push({
-        x: loopCx + R * Math.cos(a),
-        y: R + R * Math.sin(a),
+        x: L.loopCx + L.R * Math.cos(a),
+        y: L.R + L.R * Math.sin(a),
       });
     }
 
-    // Flat run-out after the loop, then a stacked back-tracking pass.
-    pts.push({ x: afterLoop, y: 0 });
-    pts.push({ x: stackX1, y: 0 });
-    pts.push({ x: stackX1, y: stackH });
-    pts.push({ x: stackX0, y: stackH }); // back-track (−x)
-    pts.push({ x: stackX0, y: 2 * stackH });
-    pts.push({ x: afterStack, y: 2 * stackH });
-    // Ease down to flat finish.
-    pts.push({ x: afterStack + (xEnd - afterStack) * 0.45, y: stackH * 0.35 });
-    pts.push({ x: xEnd, y: 0 });
+    // Flat run-out to the stack's first fillet.
+    pushFlatX(pts, L.loopCx + step, L.stackX1 - r, 0, step);
+    // Corner: +x → +y
+    pushArc(pts, L.stackX1 - r, r, r, -Math.PI / 2, 0, arcStep);
+    pushFlatY(pts, L.stackX1, r + step, L.stackH - r, step);
+    // Corner: +y → −x (back-track starts)
+    pushArc(pts, L.stackX1 - r, L.stackH - r, r, 0, Math.PI / 2, arcStep);
+    pushFlatX(pts, L.stackX1 - r - step, L.stackX0 + r, L.stackH, step);
+    // Corner: −x → +y
+    pushArc(pts, L.stackX0 + r, L.stackH + r, r, -Math.PI / 2, -Math.PI, arcStep);
+    pushFlatY(pts, L.stackX0, L.stackH + r + step, 2 * L.stackH - r, step);
+    // Corner: +y → +x
+    pushArc(pts, L.stackX0 + r, 2 * L.stackH - r, r, Math.PI, Math.PI / 2, arcStep);
+    pushFlatX(pts, L.stackX0 + r + step, L.afterStack, 2 * L.stackH, step);
+
+    // Long gentle ramp to the finish (nearly flat on a full-length course, so the
+    // turn off the upper deck stays tiny — no quarter-fillet into a steep chord).
+    var rampX0 = L.afterStack;
+    var rampY0 = 2 * L.stackH;
+    var rampX1 = L.xEnd;
+    var rampY1 = 0;
+    var rampLen = Math.hypot(rampX1 - rampX0, rampY1 - rampY0);
+    var rampN = Math.max(2, Math.ceil(rampLen / step));
+    for (var e = 1; e <= rampN; e++) {
+      var t = e / rampN;
+      pts.push({
+        x: rampX0 + (rampX1 - rampX0) * t,
+        y: rampY0 + (rampY1 - rampY0) * t,
+      });
+    }
     return pts;
+  }
+
+  /**
+   * s-ranges for the intentional features (for tests), derived from layout geometry
+   * so the loop's left-side −x travel cannot masquerade as the stacked back-track,
+   * and leftward stack travel cannot masquerade as the inverted crest.
+   */
+  function featureSpans(finishX) {
+    var L = courseLayout(finishX);
+    var TP = trackPathApi();
+    var path = TP.createPolylinePath(buildLoopTestPoints(finishX));
+    var step = Math.max(1, path.finishS / 5000);
+    var loop = null;
+    var back = null;
+    for (var s = 0; s <= path.finishS; s += step) {
+      var p = path.point(s);
+      var t = path.tangent(s);
+      var ang = Math.atan2(t.y, t.x);
+      // Crest: near the loop apex (y≈2R, x≈loopCx), inverted heading.
+      if (
+        Math.abs(p.x - L.loopCx) < L.R * 0.45 &&
+        p.y > L.R * 1.55 &&
+        Math.abs(Math.abs(ang) - Math.PI) < 0.45
+      ) {
+        if (!loop) loop = { s0: Math.max(0, s - step), s1: s + step };
+        else loop.s1 = s + step;
+      }
+      // Stacked back-track: mid deck height, traveling −x between stackX0 and stackX1.
+      if (
+        p.y > L.stackH - L.fillet * 0.6 &&
+        p.y < L.stackH + L.fillet * 0.6 &&
+        p.x > L.stackX0 - 1 &&
+        p.x < L.stackX1 + 1 &&
+        t.x < -0.5
+      ) {
+        if (!back) back = { s0: Math.max(0, s - step), s1: s + step };
+        else back.s1 = s + step;
+      }
+    }
+    return {
+      loopCrest: loop,
+      backTrack: back,
+      finishS: path.finishS,
+      layout: L,
+    };
   }
 
   function trackPathApi() {
@@ -70,13 +196,14 @@
 
   function buildLoopTestPath(finishX) {
     var TP = trackPathApi();
-    return TP.createSplinePath(buildLoopTestPoints(finishX), { samplesPerSegment: 24 });
+    return TP.createPolylinePath(buildLoopTestPoints(finishX));
   }
 
   var api = {
     id: 'looptest',
     buildLoopTestPoints: buildLoopTestPoints,
     buildLoopTestPath: buildLoopTestPath,
+    featureSpans: featureSpans,
   };
 
   if (typeof module === 'object' && module.exports) {
