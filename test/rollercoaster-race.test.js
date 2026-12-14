@@ -338,29 +338,139 @@ describe('rollercoaster wiring', () => {
     assert.equal(/train\.elev/.test(hands), false);
   });
 
-  it('path hazard fx spawn from lane-center left edge and draw via pathWorldToScreenX', () => {
-    const src = fs.readFileSync(path.join(__dirname, '..', 'game.js'), 'utf8');
-    const update = src.slice(src.indexOf('updateFx(dt'), src.indexOf('drawHazardFx(ctx'));
-    const draw = src.slice(src.indexOf('drawHazardFx(ctx'), src.indexOf('activeBoostCount()'));
-    assert.match(update, /centerX - TRAIN_WIDTH \/ 2/);
-    assert.match(draw, /pathWorldToScreenX\(p\.x\)/);
-    // Same numeric mapping as ThemeKit.sx for identical world x:
-    // pathWorldToScreenX(x) = worldToScreen(x) + TRAIN_WIDTH/2 = x - cameraX + W/2.
-    const TRAIN_WIDTH = 160;
-    const cameraX = 1000;
-    const W = 800;
-    const x = 1234;
-    const themeKitSx = x - cameraX + W / 2;
-    const pathSx = (x - cameraX + W / 2 - TRAIN_WIDTH / 2) + TRAIN_WIDTH / 2;
-    assert.equal(pathSx, themeKitSx);
-    // Path loco pivot must match particle drawn at the loco center.
-    const locoCenter = 5000;
-    const particleAtCenter = locoCenter;
-    assert.equal(
-      particleAtCenter - cameraX + W / 2,
-      locoCenter - cameraX + W / 2,
-      'particle at lane center shares the train pivot screen x'
+  it('path hazard fx spawn/draw screen x matches the path train pivot', () => {
+    // Drive the real updateFx → drawHazardFx path in a stubbed DOM vm (same stack as smoke.js).
+    const vm = require('node:vm');
+    const root = path.join(__dirname, '..');
+    const makeCtx = () => new Proxy({ canvas: { width: 800, height: 400 } }, {
+      get(t, prop) {
+        if (prop in t) return t[prop];
+        if (prop === 'createLinearGradient' || prop === 'createRadialGradient') {
+          return () => ({ addColorStop() {} });
+        }
+        return () => undefined;
+      },
+      set(t, prop, v) { t[prop] = v; return true; },
+    });
+    const sandbox = {
+      console, Math, Date, JSON, Array, Object, Number, String, Set, Map,
+      setTimeout, clearTimeout, requestAnimationFrame: () => 0,
+      performance: { now: () => Date.now() },
+      document: {
+        addEventListener() {},
+        getElementById: () => ({
+          textContent: '', style: {}, classList: { add() {}, remove() {} },
+          addEventListener() {}, getContext: () => makeCtx(), width: 800, height: 400,
+        }),
+        createElement: () => ({ getContext: () => makeCtx(), style: {}, addEventListener() {} }),
+        body: { appendChild() {} },
+      },
+      navigator: { userAgent: 'node' }, location: { search: '?theme=rollercoaster' },
+      localStorage: { getItem: () => null, setItem() {} },
+      Audio: function () { return { play() { return Promise.resolve(); }, pause() {}, addEventListener() {} }; },
+      AudioContext: function () {}, Image: function () {},
+    };
+    sandbox.window = sandbox;
+    sandbox.globalThis = sandbox;
+    vm.createContext(sandbox);
+    const load = (rel) => {
+      vm.runInContext(fs.readFileSync(path.join(root, rel), 'utf8'), sandbox, { filename: rel });
+    };
+    load('sprites.js');
+    load('track-path.js');
+    load('track-motion.js');
+    load('path-stations.js');
+    load('path-race-state.js');
+    load('path-minimap.js');
+    load('path-render.js');
+    load('themes/registry.js');
+    load('themes/rollercoaster.js');
+    load('game.js');
+
+    const TrainGame = vm.runInContext(
+      'typeof TrainGame !== "undefined" ? TrainGame : null',
+      sandbox
     );
+    assert.ok(TrainGame, 'TrainGame must load in the vm');
+    const gm = Object.create(TrainGame.prototype);
+    const finishX = 20000;
+    const def = vm.runInContext('THEME_DEFS.rollercoaster', sandbox);
+    const racePath = def.path(finishX);
+    const features = roller.featureSpans(finishX);
+    const mid = (features.loopCrest.s0 + features.loopCrest.s1) / 2;
+    const lanes = PRS.laneOffsets(13);
+    Object.assign(gm, {
+      canvas: { width: 800, height: 400 },
+      cameraX: 0,
+      cameraY: 0,
+      finishLineWorldX: finishX,
+      raceStarted: true,
+      gameState: { time: 1, isRunning: true, distance: 0 },
+      theme: 'rollercoaster',
+      def,
+      path: racePath,
+      pathLanes: { player: lanes.player, rival: lanes.rival },
+      train: {
+        worldX: 0, vx: 8, s: mid, elev: 0, angle: Math.PI,
+        carts: Array.from({ length: 5 }, () => ({
+          centerX: 0, s: mid, elev: 0, angle: Math.PI, vy: 0, airborne: false,
+        })),
+      },
+      opponent: {
+        worldX: 0, vx: 8, s: mid, elev: 0, angle: Math.PI,
+        carts: Array.from({ length: 5 }, () => ({
+          centerX: 0, s: mid, elev: 0, angle: Math.PI, vy: 0, airborne: false,
+        })),
+      },
+      mechState: null,
+      fxList: [],
+      marks: { player: [], opponent: [] },
+      getElevation() { return 0; },
+    });
+    gm.mechState = def.mechanic.init(gm);
+    PRS.advanceBodyOnPath(gm.train, 0, racePath, lanes.player, TrackMotion);
+    PRS.spaceCartsOnPath(gm.train, racePath, lanes.player, 160, TrackMotion);
+    gm.cameraX = gm.train.worldX;
+
+    const realRandom = Math.random;
+    Math.random = () => 0;
+    try {
+      gm.updateFx(1 / 60);
+    } finally {
+      Math.random = realRandom;
+    }
+    assert.ok(gm.fxList.length > 0, 'updateFx must spawn path particles in the stall');
+
+    const drawn = [];
+    const origFx = vm.runInContext('ThemeKit.fx', sandbox);
+    for (const kind of Object.keys(origFx)) {
+      const prev = origFx[kind];
+      origFx[kind] = (ctx, p, x, y, k) => {
+        drawn.push({ kind, x, y, worldX: p.x, railY: p.railY, h: p.h });
+        if (typeof prev === 'function') prev(ctx, p, x, y, k);
+      };
+    }
+    gm.drawHazardFx(makeCtx(), 'player');
+    assert.ok(drawn.length > 0, 'drawHazardFx must render spawned particles');
+
+    const pivotSx = gm.pathWorldToScreenX(gm.train.worldX);
+    for (const d of drawn) {
+      assert.ok(Number.isFinite(d.railY), 'particle must carry lane railY');
+      const expectedSx = gm.pathWorldToScreenX(d.worldX);
+      assert.ok(
+        Math.abs(d.x - expectedSx) < 1e-6,
+        `draw must use pathWorldToScreenX(p.x): got ${d.x}, expected ${expectedSx}`
+      );
+      const expectedSy = gm.pathDrawY(d.railY) - d.h;
+      assert.ok(
+        Math.abs(d.y - expectedSy) < 1e-6,
+        `draw must use pathDrawY(railY)-h: got ${d.y}, expected ${expectedSy}`
+      );
+      assert.ok(
+        Math.abs(d.x - pivotSx) < 160 * 7,
+        `particle sx ${d.x} too far from loco pivot ${pivotSx}`
+      );
+    }
   });
 
   it('non-path shipping themes still omit path(); rollercoaster is the path ship exception', () => {
