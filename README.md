@@ -29,6 +29,7 @@ Legacy levels live in `game.js`: Sahara, City, Mountain, Candy. Every other leve
 | `warp` | Warp Lane | 2x speed, 2x course length, no hills |
 | `candy2` | Sugar Hills | Syrup pools that slow trains, on the shared hill generator |
 | `rollercoaster` | Roller Coaster | Path coaster: lift, loop, stacked back-track; stall zone at the crest |
+| `moonascent` | Moon Ascent | Vertical switchback climb from a rocket pad to a lunar station; wind shear on the way up |
 | `looptest` | Loop Test *(dev-only)* | Path foundation check: vertical loop + stacked back-track. Not in the random pool — open with `?theme=looptest` |
 
 To add a level, copy a small file in `themes/` and add its script tag to `index.html` after `themes/registry.js` and before `game.js`. The full definition (sky, ground, layers, `drawFx`, `mechanic`) is documented at the top of [`themes/registry.js`](themes/registry.js), along with `ThemeKit`, the helper set levels share. Mark `devOnly: true` to keep a level out of the random pool while still allowing `?theme=<id>`.
@@ -60,6 +61,7 @@ A theme can supply `path(finishX)` instead of `terrain`, which moves trains by a
 Shipping elevation levels are unchanged. Path levels:
 
 - **Roller Coaster** (`rollercoaster`) — playable fairground coaster with a lift hill, vertical loop, stacked back-track, and a telegraphed crest stall hazard. Headless coverage in `test/rollercoaster-race.test.js`; validate with `node smoke.js themes/rollercoaster.js`.
+- **Moon Ascent** (`moonascent`) — mostly vertical switchback climb from a rocket launch site through atmospheric layers to a lunar station. HUD shows altitude and arc-length progress; wind-shear hazard with scorch/frost/moon-dust marks. Headless coverage in `test/moonascent-race.test.js`; validate with `node smoke.js themes/moonascent.js`.
 - **Loop Test** (`looptest`) — foundation check (loop + back-track). Marked `devOnly`, so normal play never picks it; open with `?theme=looptest`. Headless win/lose coverage in `test/looptest-race.test.js`.
 
 ## Tech stack

@@ -21,7 +21,8 @@
 //                         past finishS (PathStations.withLeadOut) lets trains brake into upright stations.
 //                         Mark `devOnly: true` to keep it out of pickTheme()'s random pool while
 //                         still allowing `?theme=<id>` (see themes/looptest.js). Shipping path
-//                         levels (themes/rollercoaster.js) omit devOnly and join the random pool.
+//                         levels (themes/rollercoaster.js, themes/moonascent.js) omit devOnly
+//                         and join the random pool.
 //   slopeGain             optional: hill speed gain for this level (default 1.2; 0 turns the hill speed effect off)
 //   flatTrack             optional: true keeps rails, ground and platforms flat while trains still ride `terrain`
 //                         (Haunted: a ghost lifts the trains off the rails)

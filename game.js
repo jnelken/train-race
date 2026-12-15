@@ -3728,10 +3728,21 @@ class TrainGame {
     }
 
     // 2D course minimap for def.path levels — markers by arc length, not worldX.
+    // Tall climbs (height >> width) get a taller strip so the path reads as a vertical course.
     drawPathMinimap(ctx) {
         const W = this.canvas.width;
-        const mapW = Math.round(Math.min(220, Math.max(140, W * 0.22)));
-        const mapH = 48;
+        let mapW = Math.round(Math.min(220, Math.max(140, W * 0.22)));
+        let mapH = 48;
+        if (PMAP && this.path) {
+            try {
+                const samples = PMAP.sampleWorldPoints(this.path, 48);
+                const bounds = PMAP.boundsOfPoints(samples);
+                if (bounds.height > bounds.width * 1.35) {
+                    mapH = Math.round(Math.min(120, Math.max(72, W * 0.14)));
+                    mapW = Math.round(Math.min(100, Math.max(56, mapH * (bounds.width / bounds.height) + 24)));
+                }
+            } catch (_) { /* keep default strip size */ }
+        }
         const pad = 10;
         const x0 = W - mapW - pad;
         const y0 = pad;
@@ -4282,8 +4293,27 @@ class TrainGame {
         const boostPct     = Math.round(activeBoosts * this.physics.boostPer * 100);
         document.getElementById('speed').textContent =
             Math.round(this.train.vx * this.speedScale() * 10) / 10 + (activeBoosts > 0 ? ` 🔥+${boostPct}%` : '');
-        document.getElementById('distance').textContent =
-            `${Math.min(Math.round(this.gameState.distance), this.finishLineWorldX)} / ${this.finishLineWorldX}`;
+        // Path races: HUD shows arc-length progress and altitude (path y); elevation
+        // races keep the legacy horizontal Distance readout.
+        const distEl = document.getElementById('distance');
+        const distLabel = document.getElementById('distanceLabel');
+        const altStat = document.getElementById('altitudeStat');
+        const altEl = document.getElementById('altitude');
+        if (this.usesPath() && this.path) {
+            const finishS = Math.round(this.path.finishS);
+            const prog = Math.min(Math.round(this.train.s == null ? 0 : this.train.s), finishS);
+            if (distLabel) distLabel.textContent = 'Progress';
+            distEl.textContent = `${prog} / ${finishS}`;
+            if (altStat && altEl) {
+                altStat.style.display = '';
+                altEl.textContent = `${Math.round(this.train.elev || 0)} m`;
+            }
+        } else {
+            if (distLabel) distLabel.textContent = 'Distance';
+            distEl.textContent =
+                `${Math.min(Math.round(this.gameState.distance), this.finishLineWorldX)} / ${this.finishLineWorldX}`;
+            if (altStat) altStat.style.display = 'none';
+        }
     }
 
     gameLoop = () => {
