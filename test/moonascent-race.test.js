@@ -398,10 +398,16 @@ describe('moonascent featureSpans delegates to span tracker', () => {
 
       assert.ok(features.moonDeck, 'moon deck required');
       assert.ok(features.moonDeck.s1 <= features.finishS + 1e-9);
-      assert.ok(
-        L.rise * 0.45 < L.rise * 0.5,
-        'shear band half-height must stay below half deck spacing'
-      );
+      // Real band width (from the theme's own constant) must not reach a neighbouring deck.
+      assert.ok(moon.SHEAR_BAND_FRAC > 0 && moon.SHEAR_BAND_FRAC < 0.5);
+      assert.ok(2 * moon.SHEAR_BAND_FRAC * L.rise < L.rise, 'shear band wider than one deck spacing');
+      const deckYs = features.shears.map((sh) => path.point(Math.min((sh.s0 + sh.s1) / 2, path.finishS)).y);
+      for (let i = 1; i < deckYs.length; i++) {
+        assert.ok(
+          Math.abs(deckYs[i] - deckYs[i - 1]) >= L.rise * 0.9,
+          'shear spans must sit on distinct decks'
+        );
+      }
     });
   }
 });

@@ -242,13 +242,16 @@
    * Half-height of a shear band stays strictly below half a deck rise so two decks
    * cannot match one band.
    */
+  // Shear band half-height as a fraction of deck spacing; must stay < 0.5.
+  var SHEAR_BAND_FRAC = 0.45;
+
   function featureSpans(finishX) {
     var L = courseLayout(finishX);
     var path = buildMoonAscentPath(finishX);
     var finishS = path.finishS;
     var step = Math.max(1, finishS / 5000);
     // Strictly below half a deck rise so two decks cannot share one band.
-    var shearBand = L.rise * 0.45;
+    var shearBand = L.rise * SHEAR_BAND_FRAC;
 
     var shearTrackers = [];
     var shearDeckYs = [];
@@ -610,6 +613,7 @@
     buildMoonAscentPoints: buildMoonAscentPoints,
     buildMoonAscentPath: buildMoonAscentPath,
     featureSpans: featureSpans,
+    SHEAR_BAND_FRAC: SHEAR_BAND_FRAC,
     courseLayout: courseLayout,
     createMechanic: createMechanic,
     makeSpanTracker: makeSpanTracker,
